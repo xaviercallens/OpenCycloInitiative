@@ -8,6 +8,14 @@
 
 > A fully open-source, AI-driven 1,000-Liter Standard Modular Unit (SMU-1000) for continuous, high-density algae cultivation using Cyclo-Vortex hydrodynamics and nanobubble gas delivery.
 
+> [!WARNING]
+> **Nothing here has been built or run on hardware.** This is a design and a
+> control system, not a validated product. Before connecting any of it to a
+> vessel, a gas supply or a pump, read **[SAFETY.md](SAFETY.md)** — in
+> particular, the interlocks in this software are **not a safety device** and
+> cannot replace a normally-closed solenoid, a pressure relief, and an
+> independent pH alarm.
+
 ---
 
 ## 📁 Repository Structure
