@@ -63,6 +63,29 @@ any reading means anything. `deploy/calibration.py` holds the procedure. Until
 it has been done, `config.py`'s defaults are a guess at a generic probe's slope
 and will be wrong for yours.
 
+## 🌐 The telemetry port is open and unauthenticated
+
+`telemetry_api.py` binds **0.0.0.0:8420** and has **no authentication of any
+kind**. Anything that can reach that port — any device on the same network,
+anything on the other side of a forwarded port — can read every endpoint and
+open the telemetry WebSocket. Treat the reactor's network as trusted, or do
+not expose the port.
+
+The browser-facing half of this has been tightened: the API previously sent
+`allow_origins=["*"]` with `allow_credentials=True`, which Starlette does not
+turn into `*` but into a **reflection of whatever origin asked**, with
+credentials permitted — so any page an operator visited could read the API
+from inside their network. Origins are now an explicit allowlist
+(`OPENCYCLO_ALLOWED_ORIGINS`), credentials are off, and the WebSocket checks
+`Origin` itself because WebSockets are not subject to CORS at all.
+
+**None of that is access control.** CORS is enforced by the browser; the
+server still answers a disallowed origin with the full body. It stops other
+*websites* reading the API through an operator's browser. It does nothing
+about the open port. If this reactor is reachable from a network you do not
+control, bind it to `127.0.0.1` and put a reverse proxy with authentication in
+front of it — neither is done here, because both are deployment decisions.
+
 ## If you are reading this because something went wrong
 
 The CO₂ interlock latches deliberately, and `CO2Interlock.reset()` is the only

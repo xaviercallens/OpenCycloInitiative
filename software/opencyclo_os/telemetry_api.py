@@ -22,6 +22,7 @@ Spec reference: Cyclo-Earth §4 (FastAPI Backend)
 
 import asyncio
 import json
+import os
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -186,6 +187,58 @@ async def simulate_telemetry():
 # FastAPI Application
 # ──────────────────────────────────────────────
 
+#: Origins permitted to read this API from a browser.
+#:
+#: Overridable for a real deployment with OPENCYCLO_ALLOWED_ORIGINS, a
+#: comma-separated list. The default covers the HUD in software/hud/ served
+#: locally. Note that "null" is deliberately NOT included: a page opened
+#: straight from disk sends Origin: null, but so does every sandboxed iframe,
+#: so allowing it would re-open this to any site that can embed one. Serve the
+#: HUD over http://localhost instead.
+ALLOWED_ORIGINS: list = [
+    origin.strip() for origin in os.environ.get(
+        "OPENCYCLO_ALLOWED_ORIGINS",
+        "http://localhost:8080,http://127.0.0.1:8080,"
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",") if origin.strip()
+]
+
+WHY_NOT_STAR = """
+allow_origins=["*"] with allow_credentials=True was not the harmless
+misconfiguration it looks like.
+
+The usual reassurance is that browsers reject Access-Control-Allow-Origin: *
+alongside Access-Control-Allow-Credentials: true, so the pair fails safe.
+Starlette does not emit that pair. Measured against this version:
+
+    allow_origins=["*"], allow_credentials=True
+        Origin: https://evil.example
+        -> Access-Control-Allow-Origin: https://evil.example
+           Access-Control-Allow-Credentials: true
+
+It REFLECTS the requesting origin, and browsers accept that. The effect is
+"any origin, with credentials" -- which is what the specification forbids
+spelling as "*" in the first place.
+
+What that allowed: this API binds 0.0.0.0:8420 with no authentication, so any
+page the operator visited could read every endpoint from inside their network
+and send the contents anywhere. CORS is the only thing standing between a
+public web page and a private device's API, and it was switched off.
+
+WHAT THIS IS NOT. CORS is enforced by the BROWSER, not here. The server still
+answers a disallowed origin with 200 and the full body -- verified. So this is
+not access control and it does not protect the port:
+
+  * anything that can reach 0.0.0.0:8420 reads everything, there being no
+    authentication of any kind;
+  * WebSockets are not subject to CORS at all, which is why /ws/telemetry
+    checks Origin itself below.
+
+Binding to a loopback address, or putting the port behind authentication, is a
+deployment decision and is not made here. SAFETY.md is the place for it.
+"""
+
+
 if FASTAPI_AVAILABLE:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -204,9 +257,13 @@ if FASTAPI_AVAILABLE:
     # CORS for HUD frontend
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
+        allow_origins=ALLOWED_ORIGINS,
+        # False, and not merely tidier: see WHY_NOT_STAR above. With
+        # credentials enabled Starlette does not send "*" at all -- it
+        # REFLECTS the requesting origin, which browsers accept.
+        allow_credentials=False,
+        # Every endpoint on this app is a GET. There is nothing to POST.
+        allow_methods=["GET"],
         allow_headers=["*"],
     )
 
@@ -240,9 +297,32 @@ if FASTAPI_AVAILABLE:
             "metrics": list(telemetry._data.keys()),
         })
 
+    def websocket_origin_is_allowed(origin: Optional[str]) -> bool:
+        """Whether a WebSocket handshake from this Origin may proceed.
+
+        WebSockets are NOT subject to CORS, so CORSMiddleware above does
+        nothing for this route: without this check any web page the operator
+        visited could open ws://<reactor>:8420/ws/telemetry and stream the
+        reactor's telemetry for as long as the tab stayed open.
+
+        A handshake with no Origin at all is allowed: non-browser clients --
+        the Cyclo-Earth reality-sync module, a script, `websocat` -- send
+        none, and they are not the threat this addresses, which is a browser
+        acting on another site's behalf. The port itself is unauthenticated
+        either way; see WHY_NOT_STAR.
+        """
+        if origin is None:
+            return True
+        return origin in ALLOWED_ORIGINS
+
     @app.websocket("/ws/telemetry")
     async def websocket_telemetry(ws: WebSocket):
         """Real-time WebSocket telemetry stream."""
+        origin = ws.headers.get("origin")
+        if not websocket_origin_is_allowed(origin):
+            # Close before accepting: 1008 is the policy-violation code.
+            await ws.close(code=1008)
+            return
         await ws.accept()
         ws_clients.add(ws)
         try:
