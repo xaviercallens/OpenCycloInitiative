@@ -12,9 +12,9 @@
 > macro below will import stubs. The `cadquery` scripts are real, but they have
 > never been run to produce these files, and until they are, OQ-1 is **open**.
 
-This directory holds the parametric scripts intended to generate
-fabrication-ready STEP and STL files for the Cyclo-Vortex Open-Source
-Planetary Bioreactor.
+This directory holds the parametric scripts intended to generate the STEP and
+STL files for the Cyclo-Vortex Open-Source Planetary Bioreactor. Nothing here
+is ready to fabricate from: see above.
 
 ## Available CAD Generation Scripts
 
