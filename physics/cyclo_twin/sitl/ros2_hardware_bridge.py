@@ -31,6 +31,36 @@ import math
 from dataclasses import dataclass, field
 from typing import Optional, Callable
 
+
+def _load_growth_limits():
+    """Import growth_limits.py from the parent directory, package or not.
+
+    The SITL bridge is run directly as a script as well as imported, so a
+    relative import cannot be relied on here.
+    """
+    import importlib.util
+    import os
+    import sys
+    name = "cyclo_twin_growth_limits"
+    if name in sys.modules:
+        return sys.modules[name]
+    parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(parent, "growth_limits.py"))
+    module = importlib.util.module_from_spec(spec)
+    # Register BEFORE executing: @dataclass resolves cls.__module__ through
+    # sys.modules, and raises AttributeError on None if the module is absent.
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        del sys.modules[name]
+        raise
+    return module
+
+
+growth_limits = _load_growth_limits()
+
 # We use a lightweight pub/sub abstraction that works both with real ROS 2
 # and a standalone mock for environments without ROS 2.
 
@@ -80,7 +110,8 @@ class SimplifiedPhysicsModel:
 
     Equations:
       pH:  dpH/dt = -k_co2 * valve_state + k_photo * density
-      density: dD/dt = mu_max * D * (1 - D/D_max) * light_factor - harvest_rate
+      density: dD/dt = mu_opt * D * (1 - D/D_max) * light * pH * gamma(T)
+                       - harvest_rate
       temperature: dT/dt = k_heat * (T_env - T) + k_pump * pump_speed²
     """
 
@@ -91,7 +122,20 @@ class SimplifiedPhysicsModel:
         # Physical constants
         self.k_co2_ph = 0.15        # pH drop rate from CO₂ valve (pH/s)
         self.k_photo_ph = 0.02      # pH rise from photosynthesis (pH/s/g/L)
-        self.mu_max = 0.06          # Max specific growth rate (1/h → /3600 for /s)
+        # Specific growth rate AT THE OPTIMUM TEMPERATURE, 1/h. This is a
+        # change of meaning as well as of name: it used to be applied at every
+        # temperature, and is now the value at T_opt, scaled down elsewhere by
+        # the CTMI factor. The twin is therefore slower than it was at any
+        # temperature but 25 degC, which is the correction, not a regression.
+        #
+        # The VALUE is unchanged and remains UNCALIBRATED: published figures
+        # for C. vulgaris span 0.14 to 1.44 per day and this one sits at the
+        # top of that range. See growth_limits.MU_OPT_UNCALIBRATED, which
+        # lists them. It was not replaced because choosing among them without
+        # measuring this reactor would substitute one unsourced number for
+        # another.
+        self.mu_opt = 0.06          # 1/h at T_opt; see note above
+        self.mu_max = self.mu_opt   # retained: external callers read this name
         self.d_max = 8.0            # Carrying capacity (g/L)
         self.k_heat = 0.001         # Thermal diffusion rate (1/s)
         self.t_env = 22.0           # Ambient temperature (°C)
@@ -127,9 +171,13 @@ class SimplifiedPhysicsModel:
         light_factor = (s.led_duty_pct / 100.0) * pump_factor
         # Optimal pH range bonus
         ph_factor = max(0, 1.0 - abs(s.ph - 6.8) / 2.0)
+        # Temperature. The reactor temperature is integrated below every step
+        # and was then ignored here, so a culture at 37 degC grew exactly as
+        # fast as one at the optimum. CTMI, Rosso et al. (1993).
+        temp_factor = growth_limits.temperature_factor(s.temperature_c)
         # Logistic growth
-        growth = (self.mu_max / 3600.0) * s.density_g_l * (1 - s.density_g_l / self.d_max)
-        growth *= light_factor * ph_factor
+        growth = (self.mu_opt / 3600.0) * s.density_g_l * (1 - s.density_g_l / self.d_max)
+        growth *= light_factor * ph_factor * temp_factor
         # Harvest loss
         harvest_loss = 0.5 * s.density_g_l * (1.0 if s.harvest_valve_open else 0.0)
         s.density_g_l += (growth - harvest_loss) * dt
