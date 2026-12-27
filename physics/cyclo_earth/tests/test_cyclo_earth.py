@@ -70,8 +70,10 @@ def test_f_cyclo_stoichiometry():
     """CO2 capture should respect stoichiometric ratio."""
     fleet = CycloReactorFleet(initial_modules=1)
     co2_gt, _ = compute_f_cyclo(fleet, 2025, 2025)
-    # 1 module: 6 g/L/day × 1000L × 1.83 × 0.92 × 365.25 days
-    expected_g = 6.0 * 1000 * 1.83 * 0.92 * 365.25
+    # 1 module: growth rate g/L/day × 1000L × 1.83 × 0.92 × 365.25 days.
+    # Read the rate from the dataclass rather than repeating it: hard-coding
+    # 6.0 here meant the test tracked a literal, not the model.
+    expected_g = fleet.biomass_growth_rate * 1000 * 1.83 * 0.92 * 365.25
     expected_gt = expected_g / 1e15
     assert abs(co2_gt - expected_gt) / expected_gt < 0.01
 
@@ -110,14 +112,14 @@ def test_f_char_yield_sensitivity():
 def test_f_soil_zero_biochar():
     """No biochar → no soil feedback."""
     soil = SoilFeedback()
-    f = compute_f_soil(soil, cumulative_biochar_gt=0.0)
+    f = compute_f_soil(soil, cumulative_biochar_gt=0.0, biochar=BiocharParams())
     assert f == 0.0
 
 
 def test_f_soil_positive():
     """Biochar should produce positive soil feedback."""
     soil = SoilFeedback()
-    f = compute_f_soil(soil, cumulative_biochar_gt=0.1)
+    f = compute_f_soil(soil, cumulative_biochar_gt=0.1, biochar=BiocharParams())
     assert f > 0
 
 

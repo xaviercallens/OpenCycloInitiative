@@ -30,11 +30,30 @@ from typing import Optional
 # Physical / Biological Constants
 # ──────────────────────────────────────────────
 
-CO2_PPM_PER_GT = 0.128           # 1 GtC ≈ 0.128 ppm atmospheric CO₂
+# Atmospheric conversion. The mass of the atmosphere fixes this: 1 ppm by
+# volume of CO₂ is 2.131 Gt of CARBON, hence 0.4692 ppm per GtC.
+#
+# The previous revision used 0.128 ppm/Gt, labelled "1 GtC ≈ 0.128 ppm". That
+# figure is correct for a gigatonne of CO₂, not of carbon -- it is this
+# constant times 12.011/44.009. Everything in this model is in GtC (the code
+# converts at F_cyclo with `/ 3.67`), so atmospheric change came out 3.67x too
+# small. Combined with the double-counted airborne fraction below, the
+# business-as-usual case had atmospheric CO₂ FALLING from 421 ppm to 414 ppm
+# by 2100 with no reactors deployed at all.
+GTC_PER_PPM = 2.131              # Gt of carbon per ppm by volume
+PPM_PER_GTC = 1.0 / GTC_PER_PPM  # 0.4692 ppm per GtC
+C_TO_CO2 = 44.009 / 12.011       # 3.6644 g CO₂ per g C
+PPM_PER_GTCO2 = PPM_PER_GTC / C_TO_CO2  # 0.1280 ppm per GtCO₂
+
 STOICHIOMETRIC_RATIO = 1.83      # 1 g algae sequesters 1.83 g CO₂
 SECONDS_PER_YEAR = 365.25 * 86400
 PRE_INDUSTRIAL_CO2 = 280.0      # ppm
 CURRENT_CO2 = 421.0             # ppm (2025 baseline)
+
+# Vegetated land area, used to scale a per-hectare soil response up to the
+# global terrestrial sink. ~104 million km^2 carries vegetation; global
+# cropland is ~1.6e9 ha of it.
+GLOBAL_VEGETATED_HECTARES = 1.04e10
 
 
 @dataclass
@@ -43,8 +62,18 @@ class CycloReactorFleet:
     initial_modules: int = 1           # Starting 1000L modules
     growth_rate_per_year: float = 2.0  # Multiplicative annual growth
     max_modules: int = 50_000_000      # Saturation limit (50M modules)
-    biomass_growth_rate: float = 6.0   # g/L/day (AI-optimized)
-    volume_per_module_l: float = 1000  # Liters per module
+    # Volumetric productivity. Reported Chlorella productivity in closed
+    # photobioreactors is roughly 0.5-1.5 g/L/day sustained, with the best
+    # short-run laboratory figures around 2-3 g/L/day. 1.5 is the optimistic
+    # end of what is reproducible, and it is still an assumption: no reactor
+    # in this project has grown anything.
+    #
+    # The previous revision used 6.0 "(AI-optimized)", four times the
+    # optimistic end and twice the best laboratory result, with no measurement
+    # or citation behind it. Capture scales linearly with this number, so the
+    # change divides the fleet's CO2 flux by four.
+    biomass_growth_rate: float = 1.5   # g/L/day — assumed, not measured
+    volume_per_module_l: float = 1000  # Liters per module (see hardware/cad)
     uptime_fraction: float = 0.92     # 92% uptime with maintenance
     capture_ratio: float = 1.83       # gCO₂ / g_biomass
 
@@ -64,9 +93,19 @@ class BiocharParams:
 
 @dataclass
 class SoilFeedback:
-    """Soil regeneration feedback loop parameters."""
-    soc_increase_per_biochar_t: float = 0.002  # 0.2% SOC per tonne/ha
-    npp_boost_per_soc_pct: float = 0.15        # 15% NPP boost per 1% SOC
+    """Soil regeneration feedback loop parameters.
+
+    Note the units of soc_increase_per_biochar_t: PERCENTAGE POINTS of soil
+    organic carbon per tonne of biochar PER HECTARE. It is an intensity on one
+    hectare of amended land, not a property of a global tonnage -- see
+    compute_f_soil for what went wrong when it was treated as the latter.
+    """
+    # Field trials put ~10 t/ha of biochar at roughly +0.2 to +0.5 percentage
+    # points of SOC, so ~0.02-0.05 pp per (t/ha). The previous revision used
+    # 0.002 with the comment "0.2% SOC per tonne/ha", which is the comment's
+    # own figure out by a factor of 100 whichever way the units are read.
+    soc_increase_per_biochar_t: float = 0.02   # pp SOC per (tonne/hectare)
+    npp_boost_per_soc_pct: float = 0.15        # 15% NPP boost per 1pp SOC
     base_terrestrial_sink_gtc: float = 3.1     # Current terrestrial sink
 
 
@@ -78,8 +117,17 @@ class ClimateBaseline:
     ocean_sink_gtc_yr: float = 2.5       # Current ocean carbon sink
     terrestrial_sink_gtc_yr: float = 3.1
     fossil_emissions_gtc_yr: float = 10.0
-    emissions_reduction_rate: float = 0.03  # 3% annual reduction (BAU+policy)
+    # 3%/yr sustained decline is an AGGRESSIVE MITIGATION pathway, not
+    # business as usual: it takes fossil emissions from 10 GtC/yr to 1.0 by
+    # 2100. The "bau" series below is therefore not a no-policy baseline --
+    # it is the same emissions pathway without the reactor fleet. Set this to
+    # 0.0 for a genuine no-policy run.
+    emissions_reduction_rate: float = 0.03  # 3% annual decline (mitigation)
     climate_sensitivity: float = 3.0     # ECS: °C per CO₂ doubling
+    # Unused: the temperature path goes straight from concentration to an
+    # equilibrium anomaly via climate_sensitivity, so no radiative forcing in
+    # W/m² is computed. Kept because the web front end reads this config
+    # shape; it is not a parameter of the model as it stands.
     co2_radiative_efficiency: float = 5.35  # W/m² per ln(CO₂/CO₂_ref)
 
 
@@ -164,29 +212,71 @@ def compute_f_char(biochar: BiocharParams, biomass_supply_gt: float) -> float:
     return stable_c - stable_loss
 
 
-def compute_f_soil(soil: SoilFeedback, cumulative_biochar_gt: float) -> float:
+def compute_f_soil(
+    soil: SoilFeedback,
+    cumulative_biochar_gt: float,
+    biochar: "BiocharParams",
+) -> float:
     """
     Soil Regeneration Feedback — additional terrestrial carbon uptake
     from improved soil health due to biochar application.
 
-    Every 1% increase in SOC boosts local NPP by 10-20%.
+    Every 1 percentage point increase in SOC boosts LOCAL NPP by 10-20%, on
+    the land that was actually amended. Two conversions are needed to get from
+    there to a global sink, and the previous revision made neither:
+
+        soc_increase_pct = cumulative_biochar_gt * 0.002 * 1e9
+
+    took the global biochar tonnage and multiplied it by a per-hectare
+    intensity, as though every tonne ever produced had gone onto a single
+    hectare. 1e9 converts Gt to t and nothing converts t to t/ha. It then
+    applied the resulting NPP boost to the WHOLE terrestrial sink, as though
+    all vegetated land had been amended.
+
+    The two errors compounded: the 5-percentage-point SOC cap was reached
+    after 2,500 tonnes of biochar -- within the first simulated decade -- and
+    the soil term pinned at a constant 2.325 GtC/yr thereafter. That constant
+    was 98% of the model's total drawdown. The reactors themselves contributed
+    0.046 GtCO2/yr, about half a percent of it. The headline result was a unit
+    error sitting on a clamp, and it barely moved when the fleet's
+    productivity was changed by a factor of four.
+
+    `hectares_amended_per_year` and `application_rate_t_per_ha` existed in
+    BiocharParams for exactly this calculation and were never read.
 
     Args:
         soil: Soil feedback parameters
         cumulative_biochar_gt: Total biochar applied to date (Gt)
+        biochar: Application parameters (area and rate)
 
     Returns:
         Additional terrestrial sink enhancement (GtC/year)
     """
-    # Approximate SOC increase from cumulative biochar
-    soc_increase_pct = cumulative_biochar_gt * soil.soc_increase_per_biochar_t * 1e9
-    soc_increase_pct = min(soc_increase_pct, 5.0)  # Cap at 5% SOC increase
+    if cumulative_biochar_gt <= 0.0 or biochar.application_rate_t_per_ha <= 0.0:
+        return 0.0
 
-    # NPP boost
+    # Area that the biochar produced so far can actually cover, at the
+    # specified application rate.
+    cumulative_biochar_t = cumulative_biochar_gt * 1e9
+    hectares_amended = cumulative_biochar_t / biochar.application_rate_t_per_ha
+
+    # On that land, SOC rises by the application rate times the per-(t/ha)
+    # intensity. Spreading the same biochar more thinly amends more hectares
+    # at a proportionally smaller SOC gain, which is the trade-off the rate
+    # parameter is for.
+    soc_increase_pct = min(
+        biochar.application_rate_t_per_ha * soil.soc_increase_per_biochar_t,
+        5.0,  # Cap: beyond ~5pp SOC the NPP response saturates
+    )
     npp_multiplier = 1.0 + soc_increase_pct * soil.npp_boost_per_soc_pct
 
-    # Additional terrestrial sink
-    enhanced_sink = soil.base_terrestrial_sink_gtc * (npp_multiplier - 1.0)
+    # Scale the local response by the share of vegetated land amended. The
+    # base sink is a global figure, so only the amended fraction of it
+    # responds.
+    amended_fraction = min(1.0, hectares_amended / GLOBAL_VEGETATED_HECTARES)
+    enhanced_sink = (
+        soil.base_terrestrial_sink_gtc * amended_fraction * (npp_multiplier - 1.0)
+    )
 
     return max(0.0, enhanced_sink)
 
@@ -205,7 +295,12 @@ def simple_climate_step(
     """
     Single timestep of the simplified climate model.
 
-    Uses the Bern carbon-cycle approximation + ECS.
+    Converts the net atmospheric carbon flux to a concentration change and
+    steps the temperature toward its equilibrium with a single ocean time
+    constant. This is NOT the Bern carbon cycle and not Hector: there is no
+    impulse-response decomposition, no ocean chemistry, and no carbon-cycle
+    feedback. It is a one-box bookkeeping model, and the sink response that
+    does exist lives in run_simulation(), not here.
 
     Args:
         co2_ppm: Current atmospheric CO₂ (ppm)
@@ -217,15 +312,18 @@ def simple_climate_step(
     Returns:
         (new_co2_ppm, new_temp_anomaly)
     """
-    # Airborne fraction: ~45% of net emissions stay in atmosphere
-    airborne_fraction = 0.45
-    delta_co2 = net_emissions_gtc * airborne_fraction * CO2_PPM_PER_GT * dt
+    # `net_emissions_gtc` is what is left AFTER the ocean and terrestrial
+    # sinks have been subtracted by the caller, so it is the atmospheric
+    # increment itself and converts straight to ppm.
+    #
+    # The previous revision also multiplied by an airborne fraction of 0.45.
+    # The airborne fraction IS the empirical result of those same sinks:
+    # applying both counted them twice, removing a further 55% of what the
+    # explicit sinks had already removed.
+    delta_co2 = net_emissions_gtc * PPM_PER_GTC * dt
 
     new_co2 = co2_ppm + delta_co2
     new_co2 = max(200.0, new_co2)  # Physical floor
-
-    # Radiative forcing (log relationship)
-    forcing = climate.co2_radiative_efficiency * math.log(new_co2 / PRE_INDUSTRIAL_CO2)
 
     # Equilibrium temperature (with inertia)
     equilibrium_temp = climate.climate_sensitivity * math.log(new_co2 / PRE_INDUSTRIAL_CO2) / math.log(2)
@@ -253,10 +351,14 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
     results = {
         "years": [],
         "co2_ppm": [],
-        "co2_ppm_bau": [],          # Business-As-Usual comparison
+        # Counterfactual: the SAME emissions pathway with no reactor fleet.
+        # The key name is kept for the web front end; "BAU" is a misnomer
+        # unless emissions_reduction_rate is set to 0.0.
+        "co2_ppm_bau": [],          # No-PSC counterfactual
         "temperature_c": [],
         "temperature_bau_c": [],
         "net_emissions_gtc": [],
+        "net_emissions_bau_gtc": [],   # Same pathway, no reactor fleet
         "f_cyclo_gtco2": [],
         "f_char_gtc": [],
         "f_soil_gtc": [],
@@ -282,9 +384,20 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
             (1 - config.climate.emissions_reduction_rate) ** (year - config.start_year)
         )
 
-        # Natural sinks
-        natural_sink = (config.climate.ocean_sink_gtc_yr +
-                        config.climate.terrestrial_sink_gtc_yr)
+        # Natural sinks, scaled by how far CO₂ sits above pre-industrial.
+        #
+        # Held constant -- as they were -- the ocean and land keep absorbing
+        # 5.6 GtC/yr however low the concentration goes, so once the declining
+        # fossil term drops below that figure the model drives CO₂ downward
+        # without limit. To first order both sinks are driven by the
+        # atmospheric excess and vanish as it does, which is what stops the
+        # business-as-usual case from showing a decline it has no mechanism
+        # for. The response is linear here; the real one is not.
+        excess_now = max(0.0, co2 - PRE_INDUSTRIAL_CO2)
+        excess_ref = CURRENT_CO2 - PRE_INDUSTRIAL_CO2
+        sink_scale = excess_now / excess_ref
+        natural_sink = sink_scale * (config.climate.ocean_sink_gtc_yr +
+                                     config.climate.terrestrial_sink_gtc_yr)
 
         # PSC fluxes
         f_cyclo_gt, n_modules = compute_f_cyclo(config.fleet, int(year), config.start_year)
@@ -293,15 +406,20 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         f_char = compute_f_char(config.biochar, f_cyclo_gt)
         cumulative_biochar += f_char * config.dt_years
 
-        f_soil = compute_f_soil(config.soil, cumulative_biochar)
+        f_soil = compute_f_soil(config.soil, cumulative_biochar, config.biochar)
 
         # Net emissions
         psc_removal = f_cyclo_gtc + f_char + f_soil
         net_emissions = fossil - natural_sink - psc_removal
         cumulative_removed += psc_removal * config.dt_years
 
-        # BAU: no PSC
-        net_bau = fossil - natural_sink
+        # BAU: no PSC. Its own concentration drives its own sinks.
+        excess_bau = max(0.0, co2_bau - PRE_INDUSTRIAL_CO2)
+        natural_sink_bau = (excess_bau / excess_ref) * (
+            config.climate.ocean_sink_gtc_yr +
+            config.climate.terrestrial_sink_gtc_yr
+        )
+        net_bau = fossil - natural_sink_bau
 
         # Climate step
         co2, temp = simple_climate_step(co2, temp, net_emissions, config.climate, config.dt_years)
@@ -314,6 +432,7 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         results["temperature_c"].append(round(temp, 3))
         results["temperature_bau_c"].append(round(temp_bau, 3))
         results["net_emissions_gtc"].append(round(net_emissions, 4))
+        results["net_emissions_bau_gtc"].append(round(net_bau, 4))
         results["f_cyclo_gtco2"].append(round(f_cyclo_gt, 6))
         results["f_char_gtc"].append(round(f_char, 6))
         results["f_soil_gtc"].append(round(f_soil, 6))
@@ -321,14 +440,27 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         results["cumulative_co2_removed_gt"].append(round(cumulative_removed, 4))
         results["fossil_emissions_gtc"].append(round(fossil, 4))
 
-    # Find the "Golden Cross" — year when net emissions go negative
-    golden_cross = None
-    for i, ne in enumerate(results["net_emissions_gtc"]):
-        if ne < 0:
-            golden_cross = results["years"][i]
-            break
+    # Find the "Golden Cross" — year when net emissions go negative.
+    #
+    # Reported alongside the year the SAME pathway crosses WITHOUT the reactor
+    # fleet. Where the two are equal, the crossing is the work of the assumed
+    # emissions decline and the fleet did not bring it forward: presenting it
+    # as a result of the fleet would be a misattribution.
+    def _first_negative(series):
+        for i, value in enumerate(series):
+            if value < 0:
+                return results["years"][i]
+        return None
+
+    golden_cross = _first_negative(results["net_emissions_gtc"])
+    golden_cross_bau = _first_negative(results["net_emissions_bau_gtc"])
 
     results["golden_cross_year"] = golden_cross
+    results["golden_cross_year_bau"] = golden_cross_bau
+    results["golden_cross_years_earlier"] = (
+        None if golden_cross is None or golden_cross_bau is None
+        else round(golden_cross_bau - golden_cross, 1)
+    )
     results["config"] = {
         "start_year": config.start_year,
         "end_year": config.end_year,
@@ -470,6 +602,17 @@ if __name__ == "__main__":
     if results["golden_cross_year"]:
         print(f"\n  🏆 GOLDEN CROSS: Net-Negative Emissions achieved in "
               f"{results['golden_cross_year']:.0f}")
+        earlier = results["golden_cross_years_earlier"]
+        if results["golden_cross_year_bau"] is None:
+            print("     The no-PSC counterfactual never crosses.")
+        elif earlier and earlier > 0:
+            print(f"     {earlier:.0f} year(s) earlier than the same pathway "
+                  f"without the fleet ({results['golden_cross_year_bau']:.0f}).")
+        else:
+            print(f"     ⚠️  The same pathway crosses in "
+                  f"{results['golden_cross_year_bau']:.0f} WITHOUT the fleet. "
+                  f"This crossing is the assumed emissions decline, not the "
+                  f"reactors.")
     else:
         print(f"\n  ⚠️  Golden Cross not reached by {args.end}")
 
