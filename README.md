@@ -77,13 +77,13 @@ paraFoam  # Visualize results
 |---|---|---|
 | **Hardware** | 316L SS + UV-PC + Delrin | Biocompatible, corrosion-resistant structure |
 | **Hydrodynamics** | Rankine Vortex (Cyclonic) | Zero dead-zones, passive cell suspension |
-| **Gas Delivery** | Nanobubble Sparger | 100% CO₂ absorption efficiency |
+| **Gas Delivery** | Nanobubble Sparger | Improved gas-liquid mass transfer (efficiency unmeasured) |
 | **Harvesting** | Hydrocyclone (Rietema) | Passive centrifugal concentration |
 | **Control OS** | Python `asyncio` on Jetson Nano | Edge AI, real-time PID control |
 | **Soft Sensor** | YOLOv8 INT8 + OpenCV | Non-invasive biomass density estimation |
-| **CFD** | OpenFOAM `reactingMultiphaseEulerFoam` | Fluid mechanics validation |
-| **Digital Twin** | NVIDIA Modulus + Han ODE | PINN surrogate + photosynthetic model |
-| **Cyclo-Earth** | Hector-lite + PSC fluxes | Planetary CO₂ drawdown simulator |
+| **CFD** | OpenFOAM `reactingMultiphaseEulerFoam` | Intended for fluid mechanics validation — **no case runs yet** |
+| **Digital Twin** | NVIDIA Modulus + Han ODE | PINN surrogate (untrained — no CFD fields to train on) + photosynthetic model |
+| **Cyclo-Earth** | One-box carbon bookkeeping + PSC fluxes | Planetary CO₂ drawdown estimate (**not** Hector: no impulse response, no ocean chemistry) |
 | **Biology** | *Chlorella vulgaris* UTEX 2714 | High shear-tolerant production strain |
 
 ---

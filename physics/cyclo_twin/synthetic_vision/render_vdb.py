@@ -54,7 +54,19 @@ class RenderConfig:
     fps: int = 30
     engine: str = "BLENDER_EEVEE"  # EEVEE for speed, CYCLES for quality
 
-    # Reactor geometry
+    # Labels. The YOLO annotation writer cannot produce real boxes: see
+    # generate_yolo_labels(). Opt in only to exercise the plumbing.
+    allow_fake_labels: bool = False
+
+    # Reactor geometry.
+    #
+    # ⚠️ These dimensions match no other part of the project. r = 0.150 m with
+    # h = 4.3 m is 304 L. hardware/cad draws a vessel of its own, config.py's
+    # INDUSTRIAL profile and cyclo_earth both assume 1000 L, and the garage
+    # profile is a 19 L bench unit. Four different vessels. Whatever is
+    # rendered here is therefore not the reactor the rest of the repository
+    # describes, which matters for a synthetic training set meant to transfer
+    # to real footage.
     vessel_radius_m: float = 0.150
     vessel_height_m: float = 4.3
     light_guide_radius_m: float = 0.015
@@ -317,13 +329,43 @@ def generate_yolo_annotation(
     frame_index: int,
     output_dir: Path,
 ) -> None:
-    """Generate YOLO-format annotation file for a frame."""
+    """Generate YOLO-format annotation file for a frame.
+
+    ⚠️ THESE LABELS ARE NOT REAL. Each box is drawn from a uniform random
+    distribution and bears no relation to where the contaminant was rendered:
+    the 3D-to-2D projection that would place it correctly has never been
+    written. A detector trained on this dataset learns noise.
+
+    This is why OQ-2 is blocked. It is not, as the validation report claimed,
+    blocked on "empirical validation of the synthetic domain gap" -- there is
+    no domain to have a gap, because the labels do not describe the images.
+
+    To fix this properly you need, per contaminant: its world position at the
+    frame's time, the camera's intrinsics and extrinsics from the render
+    config, a projection to pixel coordinates, the projected extent of the
+    particle at that depth, and a visibility test against the vessel geometry
+    and the other particles. Then clamp to the frame and drop anything fully
+    occluded or outside it.
+
+    Raises:
+        NotImplementedError: unless allow_fake_labels=True is passed, so that
+            nobody trains on these by accident.
+    """
     label_file = output_dir / "labels" / f"frame_{frame_index:06d}.txt"
     label_file.parent.mkdir(parents=True, exist_ok=True)
 
+    if not getattr(config, "allow_fake_labels", False):
+        raise NotImplementedError(
+            "render_vdb cannot produce real YOLO labels: the 3D->2D projection "
+            "is unimplemented, so boxes would be randomly placed. Set "
+            "RenderConfig.allow_fake_labels=True only to exercise the pipeline "
+            "plumbing, never to produce a training set."
+        )
+
     with open(label_file, "w") as f:
         for contaminant in contaminants:
-            # For now, write placeholder bbox (would need proper 3D→2D projection)
+            # RANDOM, not projected. See the docstring. Kept so the file
+            # format and the pipeline can be exercised end to end.
             # class_id cx cy w h (normalized 0-1)
             cx = 0.5 + random.uniform(-0.3, 0.3)
             cy = 0.5 + random.uniform(-0.3, 0.3)

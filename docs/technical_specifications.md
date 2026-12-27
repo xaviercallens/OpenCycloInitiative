@@ -75,7 +75,19 @@ The software stack is an asynchronous, edge-computing architecture optimized for
 * **Function:** Asynchronous loop reading the Atlas Scientific I2C pH probe at 1 Hz.
 * **Logic:** Algae consume dissolved CO₂, raising the pH.
 * **Setpoint:** pH 6.8.
-* When pH , the PID controller sends a PWM signal to the 24V CO₂ proportional solenoid valve, injecting nanobubbles until pH drops back to the setpoint. Ensures 100% CO₂ absorption with zero atmospheric outgassing.
+* When pH rises above the setpoint, the controller opens the 24 V CO₂ solenoid
+  valve, injecting nanobubbles until pH falls back to the setpoint. (The
+  sentence this replaces was truncated mid-clause: "When pH , the PID
+  controller sends…".)
+* **The valve is on/off, not proportional.** PWM duty-cycle control is
+  specified but unimplemented (OQ-3), so the "proportional solenoid" is driven
+  bang-bang with hysteresis. The control gains are also untuned.
+* **Not** "100% CO₂ absorption with zero atmospheric outgassing". No absorber
+  reaches 100%: nanobubbles raise the gas-liquid mass transfer coefficient and
+  the residence time of the gas, which improves absorption, but they cannot
+  eliminate outgassing — Henry's law still sets the equilibrium, and the
+  headspace still exchanges with the room. The absorption efficiency of this
+  sparger has never been measured, because the sparger has never been built.
 
 
 
