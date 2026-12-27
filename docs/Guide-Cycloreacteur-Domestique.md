@@ -1,5 +1,12 @@
 # Guide Complet de Réalisation d'un Cycloréacteur Domestique : Capture de CO₂ et Valorisation en Biomasse
 
+> **Relu et corrigé par Claude le 27 décembre 2026, à la demande de Xavier
+> Callens.** Le contenu technique de la version d'origine est conservé ;
+> quatre sections de sécurité ont été ajoutées (§4.0 électricité, §3.4 gaz et
+> pression, §6.4.0 contrôle avant consommation) et neuf passages corrigés. Le
+> détail des modifications figure en fin de document, sous « Provenance et
+> corrections ».
+
 > [!CAUTION]
 > **Trois sections de ce guide ne sont pas optionnelles.**
 >
