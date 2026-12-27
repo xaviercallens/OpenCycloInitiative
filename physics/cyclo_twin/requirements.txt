@@ -1,0 +1,33 @@
+# Cyclo-Twin — Python Dependencies
+# =================================
+# pip install -r requirements.txt
+#
+# This file did not exist. Nothing declared what the digital twin needed, which
+# is how han_model.py came to call np.trapezoid -- a NumPy 2.0 API -- while the
+# only NumPy pin anywhere in the project (software/opencyclo_os/requirements.txt)
+# read `numpy>=1.24.0,<2.0`. On the declared dependencies the Han model raised
+# AttributeError and seven of this directory's tests failed.
+#
+# han_model.py now binds trapezoid/trapz once at import, so it runs on either
+# generation, and CI exercises both. The floor stays at 1.24 to match the rest
+# of the project; there is no upper bound here because nothing in this
+# directory needs one.
+
+numpy>=1.24.0
+
+# ── Testing ──────────────────────────────────
+pytest>=7.4.0
+
+# ── Optional: synthetic vision (synthetic_vision/) ───────────────────────────
+# Blender's Python API and OpenVDB are not installable from PyPI in the normal
+# way; both modules guard their imports and degrade without them.
+#   bpy            — ships with Blender
+#   pyopenvdb      — build from source or use conda-forge
+#
+# ── Optional: PINN surrogate (pinn/) ─────────────────────────────────────────
+# nvidia-modulus and torch are large and GPU-specific; install them separately
+# if you intend to train. There are no CFD fields in this repository to train
+# on, so the surrogate is untrained -- see physics/openfoam/README.md.
+#
+# ── Optional: SITL bridge (sitl/) ────────────────────────────────────────────
+# ROS 2 (rclpy) comes from an apt distribution, not from pip.
