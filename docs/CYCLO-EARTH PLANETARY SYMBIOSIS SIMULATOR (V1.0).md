@@ -16,7 +16,29 @@ To reverse global climate change, humanity must move beyond abstract gigaton tar
 
 The **Cyclo-Earth Simulator** is a fully open-source, interactive Earth System Model (ESM) designed to bridge the gap between complex climate science, policy-making, and public understanding.
 
-It mathematically demonstrates how a synergistic combination of AI-driven Cycloreactor arrays, targeted reforestation, and biochar soil sequestration (the **Planetary Symbiotic Cycle - PSC**) can halt global warming and achieve **Net-Negative CO₂ emissions by 2050**.
+It explores how a combination of Cycloreactor arrays, targeted reforestation
+and biochar soil sequestration (the **Planetary Symbiotic Cycle - PSC**) would
+act on atmospheric CO₂.
+
+> [!IMPORTANT]
+> **It does not demonstrate Net-Negative CO₂ emissions by 2050.** This
+> paragraph claimed that it mathematically did, and that claim is withdrawn.
+>
+> Under the published carbon cycle — Joos et al. (2013) with the AR6 TCRE —
+> the most aggressive scenario in `SCENARIOS` reaches **no net-negative year
+> at all**. Its net emissions fall from 10.0 to about 0.979 GtC/yr by 2100 and
+> never cross zero. The earlier crossing in 2041 came from subtracting a
+> constant 5.6 GtC/yr ocean-and-land sink from the fleet's ledger: the first
+> year of the series read 4.400 GtC/yr instead of 10.000, and the difference
+> is exactly that constant. The crossing was **the biosphere's sinks credited
+> to the reactors**.
+>
+> What the fleet does achieve in the model, against its own baseline, is
+> **2.4 GtCO₂ cumulative and 0.7 ppm avoided by 2100** — a reduction in net
+> emissions of roughly 90%, which is substantial, and is not the same claim.
+>
+> Net-Negative by 2050 remains the project's **goal**. Nothing in this
+> repository demonstrates it.
 
 Crucially, Cyclo-Earth is an **accountability engine**. It features a "Reality Sync" module that ingests live telemetry from physical Cycloreactors—starting with the Alpha Node in Contes, France—to definitively prove to politicians, investors, and the public that the simulated drawdown matches physical reality.
 
