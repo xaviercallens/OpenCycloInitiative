@@ -56,7 +56,7 @@
 | ID | Component | File / Directory | Status | Depends On | Blocks | Notes |
 |---|---|---|---|---|---|---|
 | CFD-01 | Mesh Config | `system/snappyHexMeshDict` | ✅ | HW-03 geometry as STL | HW-03 (pre-machining validation), CFD-02 | 5-layer prism BL at PC wall — `snappyHexMeshDict` implemented |
-| CFD-02 | Background Mesh | `system/blockMeshDict` | ✅ | — | CFD-01 | Cylindrical mesh with OQ-1 dimensions |
+| CFD-02 | Background Mesh | `system/blockMeshDict` | ⬜ | — | CFD-01 | Dict only; no mesh has been generated (`constant/triSurface/vessel.stl` is missing, so snappyHexMesh cannot run) |
 | CFD-03 | Phase Properties | `constant/phaseProperties` | ✅ | — | CFD-04 | MUSIG bubble model + Higbie mass transfer |
 | CFD-04 | Boundary Conditions | `0/U.water`, `0/alpha.water`, `0/p_rgh`, `0/k`, `0/omega` | ✅ | CFD-03 | CFD-05 | Tangential inlet (14.7 m/s), degassing outlet |
 | CFD-05 | Solver Config | `system/fvSchemes`, `system/fvSolution`, `system/controlDict` | ✅ | CFD-01–04 | CFD-06 | kOmegaSST; PIMPLE; MUSCL divergence; MPI decomp |
@@ -134,7 +134,7 @@
 | ID | Event | Producer | Consumer | Status | Notes |
 |---|---|---|---|---|---|
 | INT-1 | CAD geometry → CFD mesh surface | HW-03 | CFD-01 | ✅ | Export `02_Hydro_Base_60deg` as STL for snappyHexMesh |
-| INT-2 | CFD angular velocity / kLa → LED formula | CFD-07 | SW-04 | ✅ | Blocked until CFD run completes (OQ-4) |
+| INT-2 | CFD angular velocity / kLa → LED formula | CFD-07 | SW-04 | ⬜ | Blocked until a CFD run exists (OQ-4). Marked ✅ in error until 2026-12-27 |
 | INT-3 | Software bench test (simulated sensors) | SW-01–04 | Validation | ✅ | Mock inputs; validate state machine transitions |
 | INT-4 | YOLOv8 model training → deployment | SW-11 | SW-02 | ⬜ | Blocked on dataset (OQ-2) |
 | INT-5 | Calibration run → polynomial curve | SW-06 | SW-02 | ⬜ | Requires live culture + physical dry-weight measurements |
@@ -147,7 +147,7 @@
 
 | ID | Domain | Question | Impact | Owner |
 |---|---|---|---|---|
-| OQ-1 | Hardware | Physical dimensions missing from spec (empty values) | RESOLVED via parametric CAD generators | Hardware lead |
+| OQ-1 | Hardware | Physical dimensions missing from spec (empty values) | OPEN — the generators exist but every tracked `.step`/`.stl` is an empty stub, and the vessel was drawn at 79 L while labelled 1000 L | Hardware lead |
 | OQ-2 | Software / ML | YOLOv8 biosecurity training dataset does not exist | SW-11 → SW-02 blocked | ML + Biology |
 | OQ-3 | Software | PID gains require empirical tuning on live culture | SW-03 functionally incomplete until wet run | Software + Biology |
 | OQ-4 | Software / CFD | LED PWM formula requires vortex angular velocity from CFD | SW-04 blocked | Software + CFD |
