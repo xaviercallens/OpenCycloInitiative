@@ -108,8 +108,22 @@ class TelemetryStore:
 
 telemetry = TelemetryStore()
 
-# Connected WebSocket clients
-ws_clients: set[WebSocket] = set()
+# Connected WebSocket clients.
+#
+# The annotation is QUOTED deliberately. Module-level annotations are
+# evaluated at import, and WebSocket is only bound inside the try: above, so
+# an unquoted annotation raised
+#
+#     NameError: name 'WebSocket' is not defined
+#
+# whenever FastAPI was absent -- before the `except ImportError` branch below
+# could set FASTAPI_AVAILABLE = False. That fallback, and the "Telemetry API
+# disabled" message at the end of this file, were therefore unreachable: the
+# module could not be imported at all without FastAPI, which is exactly what
+# the fallback exists to allow. Quoting it defers evaluation without
+# `from __future__ import annotations`, which would make every annotation in
+# the file lazy and can disturb FastAPI's own signature introspection.
+ws_clients: "set[WebSocket]" = set()
 
 
 # ──────────────────────────────────────────────

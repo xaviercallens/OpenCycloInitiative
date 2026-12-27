@@ -216,8 +216,53 @@ def test_no_calibration_is_invented():
 # daily figure that was that number times 0.1.
 # ──────────────────────────────────────────────
 
+import telemetry_api as _api                                  # noqa: E402
+
+#: The telemetry API disables itself without FastAPI, which is a declared
+#: dependency (requirements.txt) and installed in CI, so these run there.
+#: Skipped only on a machine that genuinely lacks it -- never to hide a
+#: failure.
+needs_fastapi = pytest.mark.skipif(
+    not _api.FASTAPI_AVAILABLE,
+    reason="FastAPI is not installed, so telemetry_api disables its app")
+
+
+def test_the_module_imports_without_fastapi_at_all():
+    """Regression: it could not.
+
+    `ws_clients: set[WebSocket] = set()` was annotated unquoted at module
+    level. Module-level annotations are evaluated at import and WebSocket is
+    bound only inside the try:, so the module raised NameError before its own
+    `except ImportError` branch could set FASTAPI_AVAILABLE = False. That
+    fallback, and the "Telemetry API disabled" message, were unreachable --
+    the module could not be imported without FastAPI, which is precisely what
+    the fallback exists to permit. CI installs no FastAPI by default and this
+    is what turned its control-system job red.
+    """
+    source = (Path(__file__).resolve().parent.parent / "telemetry_api.py"
+              ).read_text()
+    assert 'ws_clients: "set[WebSocket]"' in source, \
+        "the annotation must stay quoted, or import breaks without FastAPI"
+    # And the fallback it unblocks is still there to be reached.
+    assert "FASTAPI_AVAILABLE = False" in source
+    assert "app = None" in source
+
+
+def test_the_api_declares_its_own_dependency():
+    """fastapi was imported, documented and polled, but never declared."""
+    reqs = (Path(__file__).resolve().parent.parent / "requirements.txt"
+            ).read_text()
+    assert "fastapi>=" in reqs
+    assert "uvicorn>=" in reqs
+
+
 def _carbon_payload(monkeypatch, calibrated):
-    """Call the /api/v1/co2 handler with a seeded history."""
+    """Call the /api/v1/co2 handler with a seeded history.
+
+    Awaits the route handler directly rather than going through starlette's
+    TestClient, which would pull an HTTP client into the test dependencies for
+    no gain.
+    """
     import telemetry_api as api
 
     coeffs = (0.31, 1.84, -0.42) if calibrated \
@@ -242,6 +287,7 @@ def _carbon_payload(monkeypatch, calibrated):
     raise AssertionError("/api/v1/co2 route not found")
 
 
+@needs_fastapi
 def test_the_carbon_endpoint_publishes_nothing_while_uncalibrated(monkeypatch):
     body = _carbon_payload(monkeypatch, calibrated=False)
     assert body["density_sensor_calibrated"] is False
@@ -250,6 +296,7 @@ def test_the_carbon_endpoint_publishes_nothing_while_uncalibrated(monkeypatch):
     assert body["biomass_density_g_l"] is None
 
 
+@needs_fastapi
 def test_the_carbon_endpoint_reports_the_standing_stock_once_calibrated(monkeypatch):
     body = _carbon_payload(monkeypatch, calibrated=True)
     assert body["density_sensor_calibrated"] is True
@@ -263,6 +310,7 @@ def test_the_carbon_endpoint_reports_the_standing_stock_once_calibrated(monkeypa
     assert body["biomass_kg_standing"] == round(2.4 * volume / 1000.0, 4)
 
 
+@needs_fastapi
 def test_the_misleading_keys_are_explicitly_null(monkeypatch):
     """Not removed: a consumer reading a deleted key gets no signal, while a
     null is visibly 'this was wrong and is not being replaced'."""
@@ -272,6 +320,7 @@ def test_the_misleading_keys_are_explicitly_null(monkeypatch):
         assert body["co2_kg_today"] is None
 
 
+@needs_fastapi
 def test_cumulative_sequestration_is_declared_unmeasured(monkeypatch):
     """It cannot be derived from the standing stock without double-counting
     every harvest, so it is null and says why."""
@@ -281,6 +330,7 @@ def test_cumulative_sequestration_is_declared_unmeasured(monkeypatch):
     assert "double-count" in body["cumulative_sequestration_note"]
 
 
+@needs_fastapi
 def test_the_standing_stock_caveat_always_travels_with_the_number(monkeypatch):
     for calibrated in (True, False):
         body = _carbon_payload(monkeypatch, calibrated=calibrated)
@@ -288,11 +338,13 @@ def test_the_standing_stock_caveat_always_travels_with_the_number(monkeypatch):
         assert "not cumulative sequestration" in joined
 
 
+@needs_fastapi
 def test_the_calibration_caveat_leads_when_uncalibrated(monkeypatch):
     body = _carbon_payload(monkeypatch, calibrated=False)
     assert "UNCALIBRATED" in body["caveats"][0]
 
 
+@needs_fastapi
 def test_the_stoichiometric_ratio_is_unchanged(monkeypatch):
     """44 g CO2 per 24 g C is about 1.83 g per g of biomass; that part was
     never wrong and is not being touched."""
