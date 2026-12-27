@@ -41,6 +41,7 @@ from config import (
     get_config,
 )
 from ph_stat_co2 import PHStatController
+import vision_density
 from vision_density import VisionDensitySensor
 from led_pwm_sync import LEDController
 from utils.logger import setup_logger, log_sensor_data
@@ -196,6 +197,11 @@ class OpenCycloOrchestrator:
         # Harvest config (industrial only)
         self._harvest_cfg = cfg.get("harvest")
         self._is_harvesting = False
+        # Actuating on an uncalibrated density sensor is refused by default.
+        # Setting this to True is an operator decision, not a default.
+        self._allow_uncalibrated_actuation = bool(
+            cfg.get("allow_uncalibrated_actuation", False))
+        self._warned_uncalibrated_actuation = False
 
     async def initialize(self):
         """Initialize all subsystem hardware."""
@@ -254,9 +260,12 @@ class OpenCycloOrchestrator:
                     await self._transition_to(OperatingState.LOGARITHMIC_GROWTH)
 
         elif self._state == OperatingState.LOGARITHMIC_GROWTH:
-            # Check if biomass density has reached the turbidostat trigger
+            # Check if biomass density has reached the turbidostat trigger.
+            # Only meaningful once the sensor is calibrated: see
+            # _density_may_actuate below.
             density = self._vision.latest_density
-            if self._harvest_cfg and density >= self._harvest_cfg.density_trigger_g_l:
+            if (self._harvest_cfg and density >= self._harvest_cfg.density_trigger_g_l
+                    and self._density_may_actuate("state transition")):
                 logger.info(
                     f"Biomass density {density:.2f} g/L ≥ trigger "
                     f"{self._harvest_cfg.density_trigger_g_l} g/L. "
@@ -267,7 +276,9 @@ class OpenCycloOrchestrator:
         elif self._state == OperatingState.STEADY_STATE_TURBIDOSTAT:
             # Monitor density and trigger harvests
             density = self._vision.latest_density
-            if self._harvest_cfg and density >= self._harvest_cfg.density_trigger_g_l and not self._is_harvesting:
+            if (self._harvest_cfg and density >= self._harvest_cfg.density_trigger_g_l
+                    and not self._is_harvesting
+                    and self._density_may_actuate("automated harvest")):
                 asyncio.create_task(self._trigger_harvest())
 
             # In garage mode, just log (no automated harvest)
@@ -318,6 +329,50 @@ class OpenCycloOrchestrator:
                 severity="info",
                 data={"old_state": old.name, "new_state": new_state.name},
             )
+
+    def _density_may_actuate(self, what: str) -> bool:
+        """Whether the vision density is fit to drive hardware.
+
+        It is not, while the sensor is uncalibrated. With the coefficients
+        both profiles ship, the polynomial is the identity, so the "g/L"
+        reading is the raw green/red colour ratio. Comparing that against
+        density_trigger_g_l = 2.0 compares a colour ratio to a mass
+        concentration: a dense green culture can reach a ratio of 2.0 at a
+        true density nobody has measured, and the comparison would open a
+        3-way motorised ball valve and divert 15% of the reactor -- 150 L of
+        1000 L -- through the hydrocyclone.
+
+        That is refused here unless an operator opts in explicitly. The
+        reading is still logged and published; only actuation is withheld.
+        """
+        # NOT the module-level `logger`: that global stays None until main()
+        # assigns it, so an orchestrator driven without main() -- a test, or
+        # an embedding -- would raise AttributeError here. A guard that
+        # raises while refusing to open a valve is worse than no guard, so it
+        # resolves its own. (The same latent fault affects the other logging
+        # call sites in this class; left alone as out of scope here.)
+        log = logger or logging.getLogger("opencyclo")
+
+        if self._vision.is_calibrated:
+            return True
+        if self._allow_uncalibrated_actuation:
+            if not self._warned_uncalibrated_actuation:
+                self._warned_uncalibrated_actuation = True
+                log.warning(
+                    "⚠️  %s is proceeding on an UNCALIBRATED density sensor "
+                    "because allow_uncalibrated_actuation was set. The "
+                    "trigger is comparing a colour ratio against a threshold "
+                    "in g/L.", what)
+            return True
+        if not self._warned_uncalibrated_actuation:
+            self._warned_uncalibrated_actuation = True
+            log.error(
+                "⛔ %s BLOCKED: the vision density sensor is uncalibrated, so "
+                "its reading is a green/red colour ratio and not g/L. %s "
+                "Set allow_uncalibrated_actuation to override, having "
+                "understood that the valve will then open on a colour.",
+                what, vision_density.CALIBRATION_REQUIRED_NOTE)
+        return False
 
     async def _trigger_harvest(self):
         """
