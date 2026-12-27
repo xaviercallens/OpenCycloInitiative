@@ -37,6 +37,10 @@ Spec reference: CycloTwin Digital Twin §4 (Lagrangian Biokinetics)
 """
 
 import numpy as np
+
+# NumPy 2.0 renamed trapz -> trapezoid. Support both so this module runs on
+# whichever NumPy the rest of the project pins.
+_trapezoid = getattr(np, "trapezoid", None) or np.trapz
 from dataclasses import dataclass
 from typing import Callable, Optional
 
@@ -129,8 +133,15 @@ def solve_han_model(
     mean_x3 = np.mean(states[:, 2])  # Mean fraction in damaged state
     fle_efficiency = mean_x2 / (mean_x2 + mean_x3 + 1e-12)  # FLE metric
 
-    # Biomass growth rate proxy: integral of x2 over time
-    growth_integral = np.trapezoid(states[:, 1], t_arr)
+    # Biomass growth rate proxy: integral of x2 over time.
+    #
+    # np.trapezoid was added in NumPy 2.0; np.trapz is its pre-2.0 name and is
+    # deprecated from 2.0 onward. This module was calling trapezoid while the
+    # only NumPy pin in the project (software/opencyclo_os/requirements.txt)
+    # read `numpy>=1.24.0,<2.0`, so on the declared dependencies the Han model
+    # raised AttributeError and seven of the twin's tests failed. Binding the
+    # name once here keeps both NumPy generations working.
+    growth_integral = _trapezoid(states[:, 1], t_arr)
 
     return {
         "time": t_arr,

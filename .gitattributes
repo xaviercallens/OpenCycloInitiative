@@ -18,7 +18,17 @@
 *.onnx filter=lfs diff=lfs merge=lfs -text
 *.tflite filter=lfs diff=lfs merge=lfs -text
 
-# Large media / calibration data
+# Large media
 *.mp4 filter=lfs diff=lfs merge=lfs -text
 *.avi filter=lfs diff=lfs merge=lfs -text
-*.csv filter=lfs diff=lfs merge=lfs -text
+
+# NOTE: *.csv was tracked here. A blanket pattern on a plain-text format turns
+# every future CSV in the repository -- bills of materials, calibration
+# tables, exported telemetry -- into an LFS pointer, which means:
+#   - a clone without `git lfs` installed gets pointer files, not data;
+#   - diffs and code review show a changed oid rather than changed rows;
+#   - a 900-byte BOM consumes LFS quota for no benefit.
+# hardware/cad/BOM.csv was stored this way and is restored to plain text in
+# this commit. If a genuinely large CSV appears later (a calibration capture,
+# say), track that file or directory explicitly rather than the extension:
+#   data/captures/** filter=lfs diff=lfs merge=lfs -text

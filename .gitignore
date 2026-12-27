@@ -100,3 +100,10 @@ desktop.ini
 secrets.py
 credentials.json
 service_account.json
+
+# Logs
+# test.log (5 bytes, contents "test") was committed at the repository root and
+# survived the commit that claimed to remove it (ff5fef4 "chore: remove test
+# log files"), because nothing ignored it.
+*.log
+logs/
