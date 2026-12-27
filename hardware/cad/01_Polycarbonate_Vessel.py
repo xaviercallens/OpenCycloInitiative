@@ -30,7 +30,7 @@ def build_vessel():
     # Add chamfers at the ends for O-ring/gasket seating
     # Selecting the outer edges of the top and bottom faces
     edges = vessel.edges("%CIRCLE")
-    vessel = vessel.chamfer(0.5, edges)
+    vessel = edges.chamfer(0.5)
 
     return vessel
 
