@@ -12,6 +12,7 @@ Two profiles are provided:
 Select the active profile by setting ACTIVE_PROFILE below.
 """
 
+import os
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Optional
@@ -26,6 +27,22 @@ class Profile(Enum):
 
 
 ACTIVE_PROFILE: Profile = Profile.GARAGE
+
+# ──────────────────────────────────────────────
+# Simulated hardware
+# ──────────────────────────────────────────────
+# When no sensor is attached, OpenCyclo OS refuses to invent a reading: the
+# sensor raises SensorUnavailable and the controller keeps its actuators shut.
+# Set this to True (or export OPENCYCLO_SIMULATE=1) for development on a
+# machine with no hardware. Simulated readings are flagged as such, and the
+# controller still will NOT actuate from them -- see ph_stat_co2.py.
+#
+# Until this revision the fallback was unconditional and silent: a missing ADC,
+# a failed I2C bus or an uninstalled library produced a plausible pH around 7.0
+# that the PID dosed CO2 from.
+ALLOW_SIMULATED_SENSORS: bool = (
+    os.environ.get("OPENCYCLO_SIMULATE", "").strip().lower() in ("1", "true", "yes")
+)
 
 
 # ──────────────────────────────────────────────
@@ -59,6 +76,14 @@ class PHConfig:
 
     sample_interval_s: float     # Seconds between pH readings
 
+    # ── Safety limits (see SAFETY.md) ─────────
+    # These bound the CO2 valve independently of the controller. They are not
+    # a safety device: see CO2Interlock in ph_stat_co2.py.
+    hard_low_ph_cutoff: float    # Below this pH the valve is latched shut
+    max_valve_open_s: float      # Longest the valve may stay continuously open
+    reading_stale_s: float       # No valid reading for this long -> valve shut
+    shock_drive_timeout_s: float # Give up driving pH down after this long
+
 
 # Garage: simple relay-based on/off with wider deadband
 GARAGE_PH = PHConfig(
@@ -71,6 +96,12 @@ GARAGE_PH = PHConfig(
     ki=0.1,
     kd=0.05,
     sample_interval_s=2.0,
+    # Chlorella tolerates a pH-4.5 shock, so the cutoff sits below the shock
+    # target: it is there to catch a runaway, not to end a deliberate shock.
+    hard_low_ph_cutoff=4.0,
+    max_valve_open_s=600.0,      # 10 min of continuous CO2 into 19 L
+    reading_stale_s=30.0,
+    shock_drive_timeout_s=3600.0,
 )
 
 # Industrial: Atlas Scientific I2C pH probe, proportional solenoid, tighter control
@@ -84,6 +115,10 @@ INDUSTRIAL_PH = PHConfig(
     ki=0.5,
     kd=0.1,
     sample_interval_s=1.0,
+    hard_low_ph_cutoff=4.0,
+    max_valve_open_s=300.0,      # Tighter: 1000 L with a 24 V proportional valve
+    reading_stale_s=15.0,
+    shock_drive_timeout_s=3600.0,
 )
 
 
