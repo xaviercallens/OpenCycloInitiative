@@ -8,6 +8,14 @@
 
 > A fully open-source, AI-driven 1,000-Liter Standard Modular Unit (SMU-1000) for continuous, high-density algae cultivation using Cyclo-Vortex hydrodynamics and nanobubble gas delivery.
 
+> [!WARNING]
+> **Nothing here has been built or run on hardware.** This is a design and a
+> control system, not a validated product. Before connecting any of it to a
+> vessel, a gas supply or a pump, read **[SAFETY.md](SAFETY.md)** — in
+> particular, the interlocks in this software are **not a safety device** and
+> cannot replace a normally-closed solenoid, a pressure relief, and an
+> independent pH alarm.
+
 ---
 
 ## 📁 Repository Structure
@@ -77,13 +85,13 @@ paraFoam  # Visualize results
 |---|---|---|
 | **Hardware** | 316L SS + UV-PC + Delrin | Biocompatible, corrosion-resistant structure |
 | **Hydrodynamics** | Rankine Vortex (Cyclonic) | Zero dead-zones, passive cell suspension |
-| **Gas Delivery** | Nanobubble Sparger | 100% CO₂ absorption efficiency |
+| **Gas Delivery** | Nanobubble Sparger | Improved gas-liquid mass transfer (efficiency unmeasured) |
 | **Harvesting** | Hydrocyclone (Rietema) | Passive centrifugal concentration |
 | **Control OS** | Python `asyncio` on Jetson Nano | Edge AI, real-time PID control |
 | **Soft Sensor** | YOLOv8 INT8 + OpenCV | Non-invasive biomass density estimation |
-| **CFD** | OpenFOAM `reactingMultiphaseEulerFoam` | Fluid mechanics validation |
-| **Digital Twin** | NVIDIA Modulus + Han ODE | PINN surrogate + photosynthetic model |
-| **Cyclo-Earth** | Hector-lite + PSC fluxes | Planetary CO₂ drawdown simulator |
+| **CFD** | OpenFOAM `reactingMultiphaseEulerFoam` | Intended for fluid mechanics validation — **no case runs yet** |
+| **Digital Twin** | NVIDIA Modulus + Han ODE | PINN surrogate (untrained — no CFD fields to train on) + photosynthetic model |
+| **Cyclo-Earth** | One-box carbon bookkeeping + PSC fluxes | Planetary CO₂ drawdown estimate (**not** Hector: no impulse response, no ocean chemistry) |
 | **Biology** | *Chlorella vulgaris* UTEX 2714 | High shear-tolerant production strain |
 
 ---

@@ -392,12 +392,36 @@ class OpenCycloOrchestrator:
         Can be called from an API endpoint or CLI command.
         """
         logger.warning("⚠️  Manual pH Shock triggered by operator")
+
+        # A shock floods CO₂ into the vessel with the valve wide open. Refuse
+        # to start one unless the pH probe is real and working: without a
+        # trustworthy reading there is nothing to tell the routine when to stop.
+        reading = self._ph_stat.latest_reading
+        if reading is None or not reading.trustworthy:
+            why = self._ph_stat.sensor_fault or (
+                "the pH reading is simulated" if reading else "no pH reading yet"
+            )
+            logger.error(f"pH Shock REFUSED: {why}")
+            raise RuntimeError(f"pH Shock refused: {why}")
+        if self._ph_stat.interlock.tripped:
+            raise RuntimeError(
+                f"pH Shock refused: CO₂ interlock is latched "
+                f"[{self._ph_stat.interlock.reason.value}]"
+            )
+
         await self._transition_to(OperatingState.PH_SHOCK)
 
-        await self._ph_stat.override_ph_shock()
+        restore_state = self._prev_state or OperatingState.LOGARITHMIC_GROWTH
+        try:
+            await self._ph_stat.override_ph_shock()
+        except Exception as exc:
+            # The shock closes the valve on its way out. Leave PH_SHOCK so the
+            # operator is not left looking at a state that is no longer running.
+            logger.critical(f"pH Shock did not complete: {exc}")
+            await self._transition_to(restore_state)
+            raise
 
         # Restore previous operating state after shock completes
-        restore_state = self._prev_state or OperatingState.LOGARITHMIC_GROWTH
         logger.info(f"pH Shock complete. Restoring state: {restore_state.name}")
         await self._transition_to(restore_state)
 
