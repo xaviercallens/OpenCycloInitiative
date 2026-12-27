@@ -151,6 +151,60 @@ must_not_match(
 )
 
 
+# ── 9. The 3,000 s-1 shear limit must not be asserted again ─────────────────
+# OQ-5 was marked RESOLVED to 3,000 s-1 with no citation. No source exists in
+# this repository and none was found for Chlorella vulgaris in this geometry.
+# The unit is wrong as well as the number: s-1 is a RATE, while the documents
+# describe it as a STRESS (Pa), and converting between them needs the local
+# viscosity. Reported damage onset across microalgae spans orders of
+# magnitude, and Chlorella is a green alga -- the group Wang & Lan (2018) rank
+# as the MOST shear-tolerant -- so a threshold borrowed from another organism
+# is not conservative: it may over-constrain the pump for no measured reason.
+#
+# These checks match the ORIGINAL phrasing, which the corrections do not
+# reuse. They deliberately do not forbid the string "3,000", because each
+# correction quotes the withdrawn claim in order to withdraw it, and a check
+# that banned the number would ban saying what was wrong.
+must_not_match(
+    "docs/These documents synthesize all the engin.md",
+    r"guaranteeing optimal cyclonic flow",
+    "the geometry is again said to guarantee flow within the shear limit. No "
+    "CFD run exists to show what this geometry produces, and the limit itself "
+    "is uncited",
+)
+must_not_match(
+    "docs/These documents synthesize all the engin.md",
+    r"This limits turbulent shear rate",
+    "the pump flow limit is again justified by the 3,000 s-1 figure. The "
+    "limit may be right for other reasons -- pump duty, cavitation, power "
+    "draw -- but nothing measured says it protects the cells",
+)
+must_contain(
+    "docs/These documents synthesize all the engin.md",
+    "shear limit is withdrawn",
+    "the withdrawal of the 3,000 s-1 shear limit has gone from the "
+    "engineering synthesis document",
+)
+must_not_match(
+    "docs/technical_specifications.md",
+    r"shear rate \(\) inside the pump impeller",
+    "the empty validation criterion is back: the symbol and the value were "
+    "both lost from this sentence, leaving a threshold that cannot be met or "
+    "failed while the consequence stayed asserted",
+)
+must_contain(
+    "docs/technical_specifications.md",
+    "shear limit is withdrawn",
+    "the withdrawal of the 3,000 s-1 shear limit has gone from the technical "
+    "specifications",
+)
+must_contain(
+    "docs/technical_specifications.md",
+    "Kolmogorov length",
+    "the Kolmogorov-length diagnostic that replaced the uncited threshold is "
+    "no longer named, leaving the criterion with nothing in its place",
+)
+
 if failures:
     print(f"❌ {len(failures)} of {checks_run} claim checks failed:\n")
     for failure in failures:

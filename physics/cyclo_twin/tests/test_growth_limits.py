@@ -197,7 +197,12 @@ def test_the_report_carries_the_strain_caveat_and_the_criterion():
 
 
 def test_the_report_says_the_projects_own_threshold_is_unsourced():
-    """3,000 /s is recorded in TODO.md as the resolution of OQ-5."""
+    """3,000 /s was recorded in TODO.md as the resolution of OQ-5, which this
+    branch reopened. The figure is now withdrawn in the two documents that
+    asserted it as well -- uncited, and quoted in s-1 (a rate) while being
+    described as a stress. The module must keep saying so: a reader who meets
+    the number in an older document needs this note to find out it was never
+    sourced."""
     r = gl.shear_regime(10.0)
     note = r["project_threshold_is_unsourced"]
     assert "3,000" in note
