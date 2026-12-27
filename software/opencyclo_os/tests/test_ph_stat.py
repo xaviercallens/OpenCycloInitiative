@@ -17,16 +17,21 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from ph_stat_co2 import PHStatController, GaragePHSensor, CO2Valve
+from ph_stat_co2 import PHStatController, GaragePHSensor, CO2Valve, SensorUnavailable
 
 
 class TestGaragePHSensor:
-    """Test the garage pH sensor (simulated mode)."""
+    """Test the garage pH sensor.
+
+    Simulation is now opt-in: `GaragePHSensor()` with no argument and no
+    hardware raises instead of inventing a reading, so these tests ask for it
+    explicitly. See tests/test_ph_safety.py for the refusal behaviour.
+    """
 
     @pytest.mark.asyncio
     async def test_simulated_ph_returns_valid_range(self):
         """Simulated pH should return values in valid range."""
-        sensor = GaragePHSensor()
+        sensor = GaragePHSensor(simulate=True)
         await sensor.initialize()
         ph = await sensor.read_ph()
         assert 0.0 <= ph <= 14.0
@@ -34,7 +39,7 @@ class TestGaragePHSensor:
     @pytest.mark.asyncio
     async def test_simulated_ph_drifts_upward(self):
         """Simulated pH should drift upward (mimicking algae consuming CO₂)."""
-        sensor = GaragePHSensor()
+        sensor = GaragePHSensor(simulate=True)
         await sensor.initialize()
         ph = await sensor.read_ph()
         # Should be above neutral (7.0) to simulate algae growth
@@ -97,20 +102,32 @@ class TestPHStatController:
         await asyncio.sleep(0.5)
         controller.stop()
         await asyncio.sleep(0.5)
+        task.cancel()
 
-        # Should have read at least one pH value
-        assert controller.latest_ph > 0.0
+        # With no probe attached there is no reading to have. latest_ph is
+        # None, not a number: that is the point of the change, and the valve
+        # is shut because nothing authorised opening it.
+        assert controller.latest_ph is None
+        assert controller.valve_is_open is False
         controller.cleanup()
 
     @pytest.mark.asyncio
-    async def test_latest_ph_updates(self):
+    async def test_latest_ph_updates(self, monkeypatch):
         controller = PHStatController()
         await controller.initialize()
+        # Stand in for a working probe so the loop has something to read.
+        monkeypatch.setattr(controller._sensor, "simulated", False)
+
+        async def probe():
+            return 7.35
+
+        monkeypatch.setattr(controller._sensor, "read_ph", probe)
 
         task = asyncio.create_task(controller.run())
-        await asyncio.sleep(3.0)  # Let a few readings happen
-        controller.stop()
         await asyncio.sleep(0.5)
+        controller.stop()
+        await asyncio.sleep(0.2)
+        task.cancel()
 
-        assert controller.latest_ph != 0.0
+        assert controller.latest_ph == 7.35
         controller.cleanup()
