@@ -37,6 +37,85 @@
         co2_to_c_ratio: 12 / 44, // GtCO2 → GtC
     };
 
+    // ═══════════════════════════════════════════════════════
+    //  REACTOR PERFORMANCE
+    //  Mirrors physics/cyclo_earth/reactor_performance.py. The Python test
+    //  tests/test_browser_reactor_constants.py reads these values back out of
+    //  this file, so the two models cannot drift apart silently. Change a
+    //  number here and you must change it there.
+    // ═══════════════════════════════════════════════════════
+
+    const REACTOR = {
+        // Chlorella vulgaris, the organism OpenCyclo cultures. 0.70 g/L/day
+        // comes from the Symbiotic Factory twin's correlation for that
+        // organism, inside its measured band of 0.5-2.0 g/L/day. This replaces
+        // 6.0 g/L/day, which was labelled "AI-optimized", had no citation,
+        // and was four times the optimistic end of the literature.
+        productivity_g_per_l_per_day: 0.70,
+        productivity_band_min: 0.5,
+        productivity_band_max: 2.0,
+        organism: 'Chlorella vulgaris',
+
+        volume_per_module_l: 1000,
+        uptime_fraction: 0.92,
+
+        // kg CO2 fixed per kg dry biomass (50.5% C x 44.01/12.011).
+        co2_fixed_per_kg_biomass: 1.83,
+
+        // The lighting chain. Three separate parameters, never one lumped
+        // efficiency: 3.2 umol/J is a top-tier DLC-listed fixture (Gavita Pro
+        // RS 2400e, DesignLights Consortium QPL 2026), 1.0 g/mol is what a
+        // real reactor with light gradients and dark zones delivers against a
+        // red-light maximum of 1.5-1.8, and x1.3 covers pumping, thermal
+        // regulation, control, harvesting and dewatering.
+        photon_efficacy_umol_per_J: 3.2,
+        yield_on_light_g_per_mol: 1.0,
+        auxiliary_load_factor: 1.3,
+
+        // Grid carbon intensity, gCO2e/kWh. An INPUT, never a constant: the
+        // same reactor is a sink or a source depending only on where it is
+        // plugged in. Until this existed the browser model charged the fleet
+        // nothing for its electricity, i.e. assumed a grid at zero.
+        //   19.6  French generation average 2025 (RTE, Bilan electrique 2025)
+        //   29.0  French life-cycle intensity 2025 (same RTE review)
+        //  210.0  EU-27 generation average 2025 (Ember, Global Electricity
+        //         Review 2026)
+        //   41.0  utility-scale PV life-cycle median (IPCC AR5 Annex III)
+        grid_gco2e_per_kwh: 19.6,
+        grid_scenarios: {
+            FR_RTE_2025_PRODUCTION: 19.6,
+            FR_RTE_2025_LIFECYCLE: 29.0,
+            EU_EMBER_2025: 210.0,
+        },
+        pv_lifecycle_gco2e_per_kwh: 41.0,
+    };
+
+    // kWh of electricity per kg of dry biomass. COMPUTED from the three
+    // parameters above, never written down, so that changing one of them
+    // moves it.
+    function specificElectricityKwhPerKg() {
+        const photonsMolPerKg = 1000.0 / REACTOR.yield_on_light_g_per_mol;
+        const lightJPerKg = photonsMolPerKg * 1e6
+            / REACTOR.photon_efficacy_umol_per_J;
+        const lightKwh = lightJPerKg / 3.6e6;
+        return lightKwh * REACTOR.auxiliary_load_factor;
+    }
+
+    // NET kg CO2 per kg of dry biomass, SIGN KEPT. Positive is carbon fixed;
+    // negative means the electricity emitted more than the culture fixed.
+    function netCo2PerKgBiomass(gridGco2ePerKwh) {
+        const grid = gridGco2ePerKwh === undefined
+            ? REACTOR.grid_gco2e_per_kwh : gridGco2ePerKwh;
+        const emitted = specificElectricityKwhPerKg() * grid / 1000.0;
+        return REACTOR.co2_fixed_per_kg_biomass - emitted;
+    }
+
+    // The grid intensity below which the reactor breaks even, gCO2e/kWh.
+    function breakEvenGridIntensity() {
+        return REACTOR.co2_fixed_per_kg_biomass * 1000.0
+            / specificElectricityKwhPerKg();
+    }
+
     function runSimulation(reactorSlider, biocharSlider, reforestSlider) {
         const years = [];
         const co2_psc = [];
@@ -60,6 +139,13 @@
         // Fleet scaling: 1 unit → 10B nodes (exponential)
         const initialModules = Math.max(1, Math.pow(10, reactorPower * 10)); // 10^10 max
         const growthRate = 1.0 + reactorPower * 2.5; // 1x to 3.5x/yr scale-out
+        // 10 billion 1000 L modules is 1e13 L = 1e10 m3 of culture, i.e. 10
+        // cubic kilometres of it, about four times the volume of Lake Geneva,
+        // to be lit around the clock. At the electricity computed above that
+        // fleet would draw roughly 2.7e14 kWh/yr -- of order nine times world
+        // electricity generation. The figure is left as it stands because the
+        // ceiling is a product decision, not a physics one; it is flagged
+        // here so that nobody reads it as a feasibility claim.
         const maxModules = 1e10; // 10 Billion Nodes
 
         // Biochar: 0 to 500M hectares
@@ -87,14 +173,34 @@
 
             // --- PSC Fluxes ---
 
-            // F_cyclo: fleet CO₂ capture
+            // F_cyclo: the fleet's flux, in three parts.
+            //
+            // The algae fix fCycloGross; the electricity that lit them emits
+            // fCycloElec; the fleet's contribution to the atmosphere is the
+            // difference, and it KEEPS ITS SIGN. A negative fCyclo means the
+            // fleet is a net source, which is the result on every real grid at
+            // these parameters -- nothing here clamps it at zero.
             const nModules = Math.min(initialModules * Math.pow(growthRate, t), maxModules);
-            const capturePerModule = 6.0 * 1000 * 1.83 * 0.92 * 365.25 / 1e15; // GtCO₂
-            const fCyclo = nModules * capturePerModule;
+            const biomassPerModuleKgPerYear =
+                REACTOR.productivity_g_per_l_per_day
+                * REACTOR.volume_per_module_l
+                * REACTOR.uptime_fraction * 365.25 / 1000.0;
+            // GtCO₂ fixed per module per year
+            const grossPerModule = biomassPerModuleKgPerYear
+                * REACTOR.co2_fixed_per_kg_biomass / 1e12;
+            const fCycloGross = nModules * grossPerModule;
+            const fCycloElec = nModules * biomassPerModuleKgPerYear
+                * (specificElectricityKwhPerKg()
+                   * REACTOR.grid_gco2e_per_kwh / 1000.0) / 1e12;
+            const fCyclo = fCycloGross - fCycloElec;
             const fCycloGtC = fCyclo * CLIMATE.co2_to_c_ratio;
 
-            // F_char: biochar sequestration
-            const biomassFromCyclo = fCyclo / 1.83; // Gt dry biomass
+            // F_char: biochar sequestration. Driven by the GROSS biomass,
+            // which physically exists whatever its electricity cost --
+            // charging the emission against the flux and again against the
+            // char would count it twice.
+            const biomassFromCyclo = fCycloGross
+                / REACTOR.co2_fixed_per_kg_biomass; // Gt dry biomass
             const charC = biomassFromCyclo * biocharYield * biocharCarbonContent * (biocharPower);
             cumulBiochar += charC;
 

@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+import reactor_performance
+
 
 # ──────────────────────────────────────────────
 # Physical / Biological Constants
@@ -62,20 +64,35 @@ class CycloReactorFleet:
     initial_modules: int = 1           # Starting 1000L modules
     growth_rate_per_year: float = 2.0  # Multiplicative annual growth
     max_modules: int = 50_000_000      # Saturation limit (50M modules)
-    # Volumetric productivity. Reported Chlorella productivity in closed
-    # photobioreactors is roughly 0.5-1.5 g/L/day sustained, with the best
-    # short-run laboratory figures around 2-3 g/L/day. 1.5 is the optimistic
-    # end of what is reproducible, and it is still an assumption: no reactor
-    # in this project has grown anything.
+    # Volumetric productivity, for the organism this project actually
+    # cultures. 0.70 g/L/day is what the Symbiotic Factory twin's Chlorella
+    # vulgaris correlation produces, from a maximum specific growth rate of
+    # 0.4 /day bounded inside the measured batch band of 0.344-0.84 /day, and
+    # it sits inside that twin's measured volumetric band of 0.5-2.0 g/L/day.
+    # See reactor_performance.py for the provenance and the uncertainty.
     #
-    # The previous revision used 6.0 "(AI-optimized)", four times the
-    # optimistic end and twice the best laboratory result, with no measurement
-    # or citation behind it. Capture scales linearly with this number, so the
-    # change divides the fleet's CO2 flux by four.
-    biomass_growth_rate: float = 1.5   # g/L/day — assumed, not measured
+    # Two figures it replaces. 1.5 was the optimistic end of an unattributed
+    # literature range, with no organism attached and no reactor in this
+    # project having grown anything. Before that, 6.0 "(AI-optimized)" --
+    # four times the optimistic end, twice the best laboratory result, no
+    # citation. Capture scales linearly with this number.
+    biomass_growth_rate: float = reactor_performance.PRODUCTIVITY_G_PER_L_PER_DAY
     volume_per_module_l: float = 1000  # Liters per module (see hardware/cad)
     uptime_fraction: float = 0.92     # 92% uptime with maintenance
-    capture_ratio: float = 1.83       # gCO₂ / g_biomass
+    capture_ratio: float = reactor_performance.CO2_FIXED_PER_KG_DRY_BIOMASS
+    # Carbon intensity of the electricity the modules run on, gCO2e/kWh. An
+    # INPUT, never a constant: the same reactor is a sink or a source
+    # depending only on where it is plugged in. Defaults to the French
+    # generation average (RTE, Bilan electrique 2025), the most favourable
+    # honest choice among real national grids. Until this field existed the
+    # model charged the fleet nothing for its electricity, which is the same
+    # as asserting a grid at 0 gCO2e/kWh.
+    grid_gco2e_per_kwh: float = reactor_performance.DEFAULT_GRID_GCO2E_PER_KWH
+    # The lighting chain the electricity is computed from. Three separate
+    # parameters rather than one lumped efficiency, so that it is visible
+    # which of them would have to improve.
+    lighting: reactor_performance.LightingParameters = field(
+        default_factory=reactor_performance.LightingParameters)
 
 
 @dataclass
@@ -147,37 +164,87 @@ class SimulationConfig:
 # PSC Flux Equations
 # ──────────────────────────────────────────────
 
-def compute_f_cyclo(fleet: CycloReactorFleet, year: int, start_year: int) -> float:
-    """
-    Cycloreactor Array CO₂ Capture Flux (GtCO₂/year).
+def _active_modules(fleet: CycloReactorFleet, year: int, start_year: int) -> float:
+    """Modules in service in a given year, after saturation."""
+    years_elapsed = year - start_year
+    n_active = fleet.initial_modules * (fleet.growth_rate_per_year ** years_elapsed)
+    return min(n_active, fleet.max_modules)
 
-    F_cyclo = N_active × μ × V × η_capture × uptime × 365
 
-    Args:
-        fleet: Fleet parameters
-        year: Current simulation year
-        start_year: Simulation start year
+def compute_f_cyclo_gross(fleet: CycloReactorFleet, year: int,
+                          start_year: int) -> float:
+    """GROSS CO2 fixed by the fleet, GtCO2/year.
+
+        F_gross = N_active * mu * V * eta_capture * uptime * 365.25
+
+    This is carbon the algae take out of the gas phase. It says nothing about
+    where the energy to grow them came from, so it is NOT the fleet's
+    contribution to the atmosphere -- see compute_f_cyclo for that.
 
     Returns:
-        CO₂ captured in Gigatonnes per year
+        (gross GtCO2 per year, active modules)
     """
-    years_elapsed = year - start_year
-
-    # Logistic growth model for fleet expansion
-    n_active = fleet.initial_modules * (fleet.growth_rate_per_year ** years_elapsed)
-    n_active = min(n_active, fleet.max_modules)
+    n_active = _active_modules(fleet, year, start_year)
 
     # Daily biomass production per module (grams)
     daily_biomass_g = fleet.biomass_growth_rate * fleet.volume_per_module_l
 
-    # Annual CO₂ capture per module (grams)
+    # Annual CO2 fixed per module (grams)
     annual_co2_g = (daily_biomass_g * fleet.capture_ratio *
                     fleet.uptime_fraction * 365.25)
 
-    # Total fleet CO₂ capture (convert grams → Gt)
-    total_gt_co2 = n_active * annual_co2_g / 1e15
+    return n_active * annual_co2_g / 1e15, n_active
 
-    return total_gt_co2, n_active
+
+def compute_f_cyclo_electricity(fleet: CycloReactorFleet, year: int,
+                                start_year: int) -> float:
+    """CO2 EMITTED by the electricity the fleet draws, GtCO2/year.
+
+    Lighting plus auxiliaries, at the fleet's grid carbon intensity. Always
+    positive: it is an emission.
+
+    Returns:
+        (GtCO2 emitted per year, active modules)
+    """
+    n_active = _active_modules(fleet, year, start_year)
+
+    biomass_kg_per_module = reactor_performance.annual_biomass_per_module_kg(
+        fleet.volume_per_module_l, fleet.uptime_fraction,
+        fleet.biomass_growth_rate)
+    emitted_kg_per_module = (
+        biomass_kg_per_module
+        * reactor_performance.co2_emitted_per_kg_biomass(
+            fleet.grid_gco2e_per_kwh, fleet.lighting))
+
+    # kg -> Gt
+    return n_active * emitted_kg_per_module / 1e12, n_active
+
+
+def compute_f_cyclo(fleet: CycloReactorFleet, year: int, start_year: int) -> float:
+    """Cycloreactor Array NET CO2 flux (GtCO2/year), SIGN KEPT.
+
+        F_cyclo = F_gross - F_electricity
+
+    POSITIVE is carbon removed from the atmosphere; NEGATIVE means the fleet
+    puts more carbon in than it takes out, because the electricity that lit it
+    emitted more than the algae fixed. The sign is the result, so nothing here
+    clamps it at zero.
+
+    Until this function charged the fleet for its electricity it returned the
+    gross figure, which is only the net flux on a grid at 0 gCO2e/kWh. No real
+    grid is, and neither is dedicated utility PV at 41 gCO2e/kWh life-cycle.
+
+    Args:
+        fleet: Fleet parameters, including the grid it runs on
+        year: Current simulation year
+        start_year: Simulation start year
+
+    Returns:
+        (net GtCO2 per year, active modules)
+    """
+    gross_gt, n_active = compute_f_cyclo_gross(fleet, year, start_year)
+    emitted_gt, _ = compute_f_cyclo_electricity(fleet, year, start_year)
+    return gross_gt - emitted_gt, n_active
 
 
 def compute_f_char(biochar: BiocharParams, biomass_supply_gt: float) -> float:
@@ -359,7 +426,11 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         "temperature_bau_c": [],
         "net_emissions_gtc": [],
         "net_emissions_bau_gtc": [],   # Same pathway, no reactor fleet
+        # NET of the electricity the fleet burns. Negative where the grid
+        # emits more than the algae fix.
         "f_cyclo_gtco2": [],
+        "f_cyclo_gross_gtco2": [],
+        "f_cyclo_electricity_gtco2": [],
         "f_char_gtc": [],
         "f_soil_gtc": [],
         "n_modules": [],
@@ -399,11 +470,23 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         natural_sink = sink_scale * (config.climate.ocean_sink_gtc_yr +
                                      config.climate.terrestrial_sink_gtc_yr)
 
-        # PSC fluxes
-        f_cyclo_gt, n_modules = compute_f_cyclo(config.fleet, int(year), config.start_year)
+        # PSC fluxes.
+        #
+        # Three figures, not one. The algae fix f_cyclo_gross; the electricity
+        # that lit them emits f_cyclo_elec; the fleet's contribution to the
+        # atmosphere is the difference, and it carries its sign. Biochar is
+        # driven by the GROSS figure because the biomass physically exists
+        # whatever the electricity cost -- charging the emission twice, once
+        # against the flux and again against the char, would be double
+        # counting.
+        f_cyclo_gross_gt, n_modules = compute_f_cyclo_gross(
+            config.fleet, int(year), config.start_year)
+        f_cyclo_elec_gt, _ = compute_f_cyclo_electricity(
+            config.fleet, int(year), config.start_year)
+        f_cyclo_gt = f_cyclo_gross_gt - f_cyclo_elec_gt
         f_cyclo_gtc = f_cyclo_gt / 3.67  # Convert GtCO₂ → GtC
 
-        f_char = compute_f_char(config.biochar, f_cyclo_gt)
+        f_char = compute_f_char(config.biochar, f_cyclo_gross_gt)
         cumulative_biochar += f_char * config.dt_years
 
         f_soil = compute_f_soil(config.soil, cumulative_biochar, config.biochar)
@@ -434,6 +517,8 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         results["net_emissions_gtc"].append(round(net_emissions, 4))
         results["net_emissions_bau_gtc"].append(round(net_bau, 4))
         results["f_cyclo_gtco2"].append(round(f_cyclo_gt, 6))
+        results["f_cyclo_gross_gtco2"].append(round(f_cyclo_gross_gt, 6))
+        results["f_cyclo_electricity_gtco2"].append(round(f_cyclo_elec_gt, 6))
         results["f_char_gtc"].append(round(f_char, 6))
         results["f_soil_gtc"].append(round(f_soil, 6))
         results["n_modules"].append(int(n_modules))
@@ -467,6 +552,14 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         "initial_modules": config.fleet.initial_modules,
         "fleet_growth_rate": config.fleet.growth_rate_per_year,
         "biomass_growth_rate": config.fleet.biomass_growth_rate,
+        "organism": reactor_performance.ORGANISM,
+        "grid_gco2e_per_kwh": config.fleet.grid_gco2e_per_kwh,
+        "specific_electricity_kwh_per_kg": round(
+            reactor_performance.specific_electricity_kwh_per_kg(
+                config.fleet.lighting)['total_kwh_per_kg'], 3),
+        "net_co2_per_kg_biomass": round(
+            reactor_performance.net_co2_per_kg_biomass(
+                config.fleet.grid_gco2e_per_kwh, config.fleet.lighting), 4),
     }
 
     return results
@@ -582,6 +675,12 @@ if __name__ == "__main__":
     print(f"  Initial Fleet: {config.fleet.initial_modules} modules")
     print(f"  Growth Rate: {config.fleet.growth_rate_per_year}x/year\n")
 
+    # What one module is assumed to do, and what its electricity costs. The
+    # fleet's flux is linear in every one of these.
+    print(reactor_performance.format_report(
+        config.fleet.grid_gco2e_per_kwh, config.fleet.lighting))
+    print()
+
     results = run_simulation(config)
 
     # Print key milestones
@@ -622,7 +721,26 @@ if __name__ == "__main__":
     print(f"     CO₂ with PSC:  {results['co2_ppm'][final]:.1f} ppm")
     print(f"     CO₂ BAU:       {results['co2_ppm_bau'][final]:.1f} ppm")
     print(f"     Difference:    {results['co2_ppm_bau'][final] - results['co2_ppm'][final]:.1f} ppm avoided")
-    print(f"     Total Removed: {results['cumulative_co2_removed_gt'][final]:.1f} GtCO₂")
+    print(f"     Total Removed: {results['cumulative_co2_removed_gt'][final]:.4f} GtCO₂")
+
+    # The fleet's own flux, with its sign, and the two halves it is made of.
+    # A negative net flux means the electricity emitted more than the algae
+    # fixed; where the cumulative removal is nevertheless positive, it is the
+    # biochar term carrying it, not the reactors.
+    print(f"\n     Fleet flux in {args.end}, GtCO₂/yr:")
+    print(f"       gross fixed by the algae:   "
+          f"{results['f_cyclo_gross_gtco2'][final]:+.6f}")
+    print(f"       emitted by its electricity: "
+          f"{-results['f_cyclo_electricity_gtco2'][final]:+.6f}")
+    print(f"       NET:                        "
+          f"{results['f_cyclo_gtco2'][final]:+.6f}")
+    if results['f_cyclo_gtco2'][final] < 0.0:
+        print("       ⚠️  The fleet is a net SOURCE on this grid: its "
+              "electricity")
+        print("          emits more CO₂ than its cultures fix. Removal shown "
+              "above,")
+        print("          where positive, is the biochar and soil terms, not "
+              "the reactors.")
     print()
 
     # Save results
