@@ -44,6 +44,7 @@ from ph_stat_co2 import PHStatController
 from vision_density import VisionDensitySensor
 from led_pwm_sync import LEDController
 from utils.logger import setup_logger, log_sensor_data
+from utils import sd_notify
 from utils.webhook import send_webhook
 
 logger: Optional[logging.Logger] = None
@@ -211,6 +212,44 @@ class OpenCycloOrchestrator:
 
         logger.info("All subsystems initialized successfully")
 
+    def dead_subsystem_tasks(self) -> list[str]:
+        """Names of subsystem tasks that have stopped without being cancelled.
+
+        This is the condition the watchdog exists for. If the pH-stat task dies
+        on an exception, this orchestrator keeps ticking its state machine quite
+        happily while nothing is controlling CO2 -- from outside, the process is
+        alive and the reactor is not being regulated. A heartbeat that fired
+        regardless would certify exactly that state as healthy.
+        """
+        dead = []
+        for task in self._tasks:
+            if task.done() and not task.cancelled():
+                dead.append(task.get_name())
+        return dead
+
+    def _heartbeat(self) -> None:
+        """Ping the systemd watchdog, but only while the loop is healthy.
+
+        Deliberately silent when no watchdog is armed: sd_notify is a no-op
+        off systemd, so this costs nothing in tests or a desktop run.
+        """
+        dead = self.dead_subsystem_tasks()
+        if dead:
+            # Say why, once per tick, and withhold the heartbeat. If a watchdog
+            # is armed, systemd restarts us; if not, the log still says it.
+            logger.error(
+                "Subsystem task(s) stopped: %s -- withholding watchdog heartbeat",
+                ", ".join(dead),
+            )
+            for task in self._tasks:
+                if task.done() and not task.cancelled():
+                    exc = task.exception()
+                    if exc is not None:
+                        logger.error("  %s died: %r", task.get_name(), exc)
+            sd_notify.status(f"DEGRADED: {', '.join(dead)} stopped")
+            return
+        sd_notify.watchdog()
+
     async def run(self):
         """
         Main orchestration loop.
@@ -228,10 +267,34 @@ class OpenCycloOrchestrator:
         # Transition to NURSERY mode on startup
         await self._transition_to(OperatingState.NURSERY)
 
+        # The state machine ticks every 2 s. systemd asks for a heartbeat at
+        # half the armed interval or better; with the unit's 120 s that is one
+        # ping per 60 s, so the tick is comfortably faster than required. If the
+        # armed interval were ever tightened below 4 s, the tick itself would be
+        # too slow -- say so rather than fail mysteriously.
+        tick_period_s = 2.0
+        ping_period_s = sd_notify.watchdog_ping_period_s()
+        if ping_period_s is not None:
+            if ping_period_s < tick_period_s:
+                logger.error(
+                    "WatchdogSec is too short for a %.1f s control tick: "
+                    "systemd wants a ping every %.2f s. Lengthen WatchdogSec.",
+                    tick_period_s, ping_period_s,
+                )
+            else:
+                logger.info(
+                    "systemd watchdog armed: ping due every %.0f s, "
+                    "control tick is %.1f s", ping_period_s, tick_period_s,
+                )
+
+        sd_notify.ready()
+        sd_notify.status(f"Running: {self._state.name}")
+
         try:
             while self._state != OperatingState.SHUTDOWN:
                 await self._state_machine_tick()
-                await asyncio.sleep(2.0)  # State machine poll interval
+                self._heartbeat()
+                await asyncio.sleep(tick_period_s)
         except asyncio.CancelledError:
             logger.info("Orchestrator cancelled")
         finally:
@@ -428,6 +491,10 @@ class OpenCycloOrchestrator:
     async def shutdown(self):
         """Gracefully shut down all subsystems."""
         logger.info("Initiating graceful shutdown...")
+        # Tell systemd this is deliberate, so it stops counting against the
+        # watchdog deadline while hardware cleanup runs.
+        sd_notify.stopping()
+        sd_notify.status("Shutting down")
         await self._transition_to(OperatingState.SHUTDOWN)
 
         # Cancel all subsystem tasks
