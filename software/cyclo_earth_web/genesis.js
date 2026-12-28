@@ -140,8 +140,8 @@
         const initialModules = Math.max(1, Math.pow(10, reactorPower * 10)); // 10^10 max
         const growthRate = 1.0 + reactorPower * 2.5; // 1x to 3.5x/yr scale-out
         // 10 billion 1000 L modules is 1e13 L = 1e10 m3 of culture, i.e. 10
-        // cubic kilometres of it, about four times the volume of Lake Geneva,
-        // to be lit around the clock. At the electricity computed above that
+        // cubic kilometres of it, to be lit around the clock. At the
+        // electricity computed above that
         // fleet would draw roughly 2.7e14 kWh/yr -- of order nine times world
         // electricity generation. The figure is left as it stands because the
         // ceiling is a product decision, not a physics one; it is flagged
