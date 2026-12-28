@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+import pathways
 import reactor_performance
 
 
@@ -678,6 +679,12 @@ if __name__ == "__main__":
     # What one module is assumed to do, and what its electricity costs. The
     # fleet's flux is linear in every one of these.
     print(reactor_performance.format_report(
+        config.fleet.grid_gco2e_per_kwh, config.fleet.lighting))
+    print()
+
+    # And what would have to be true for that sign to turn. Reported, NOT
+    # applied: no default below is changed by printing it.
+    print(pathways.format_report(
         config.fleet.grid_gco2e_per_kwh, config.fleet.lighting))
     print()
 
