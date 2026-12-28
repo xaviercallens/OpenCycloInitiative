@@ -94,3 +94,48 @@ By contributing, you agree that your contributions will be licensed under:
 - **CERN-OHL-S v2** for hardware contributions
 - **MIT** for software contributions
 - **OpenMTA** for wetware/protocol contributions
+
+---
+
+## 🧭 What this project is, and what that means for a PR
+
+This is an **exploratory design study**. Nothing in it has been built or run on
+hardware, the tracked CAD files are empty stubs, there is no runnable CFD case,
+and the v1.0.0 release notes were withdrawn in full. The 133 passing tests check
+that the Python agrees with itself; they validate no physics.
+
+Two consequences:
+
+* **A refutation is a contribution.** Showing that a figure in this repository
+  cannot be supported is as welcome as improving one. The project's credibility
+  rests on saying honestly what does not work — which is why
+  `RELEASE_v1.0.0.md` is kept as a record of what was claimed, rather than
+  deleted.
+* **Turn a withdrawn claim into a check.** `scripts/check_claims.py` runs 12
+  checks in CI that stop retracted claims from coming back. If your PR withdraws
+  a claim, add a check for it; otherwise the next contributor reinvents it.
+  Run it before you push:
+
+  ```bash
+  python scripts/check_claims.py
+  ```
+
+Do not open a PR that claims a result the code in it does not produce.
+
+## 📋 Which template to use
+
+| What you have | Where it goes |
+|---|---|
+| A physical measurement — of anything | **Measurement result** issue. Nothing here has been measured; this is the most useful contribution available. A result that *contradicts* the design is worth more, not less. |
+| A figure the code does not support, a stale document, two files that contradict each other | **Modelling disagreement** issue. Show the arithmetic, and say whether it can become a `check_claims.py` check. |
+| A citation that cannot be resolved | **Modelling disagreement** issue. There are currently **zero DOIs** in this repository across 43 documents and 41 Python files. |
+| Something broken in the code | **Bug report** issue. |
+| A control-system fault, build instruction or procedure that could **injure an operator** | **Do not open a public issue.** Use the private route in [SECURITY.md](SECURITY.md). |
+| Credentials or private data committed to the repository | Same private route — [SECURITY.md](SECURITY.md). |
+
+## 🧪 Running the suites
+
+The commands, with the test counts they produce, are in the
+[Run it yourself](README.md#run-it-yourself) section of the README. `pytest`
+from the repository root will not pick all three up — each suite needs its own
+`PYTHONPATH`.
