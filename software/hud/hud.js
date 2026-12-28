@@ -25,6 +25,10 @@
     //  SIMULATED TELEMETRY STATE
     // ═══════════════════════════════════════════════════════
 
+    // The LOCAL-mode simulation's own state. These seed values are a
+    // simulation's starting point, which is legitimate while the badge reads
+    // LOCAL SIM -- the render loop no longer lets any of this reach the screen
+    // while a live uplink is up.
     const state = {
         time: 0,
         vortexRPM: 3400,
@@ -288,7 +292,29 @@
         ctx.fillText('G_CRIT = 5,000 s⁻¹', w - 120, dangerY - 4);
 
         // ECG line
-        const data = state.shearHistory;
+        const data = (state.shearHistory || []).filter(
+            (v) => typeof v === 'number' && Number.isFinite(v));
+
+        // No measurement: say so on the canvas instead of drawing an empty
+        // trace. In LIVE mode there is nothing to plot, because shear is not
+        // instrumented on this reactor -- see telemetry_bridge._computeDerived.
+        if (data.length === 0) {
+            ctx.font = '11px "Fira Code"';
+            ctx.fillStyle = 'rgba(255,196,0,0.85)';
+            ctx.textAlign = 'center';
+            ctx.fillText('NO SHEAR MEASUREMENT', w / 2, h / 2 - 6);
+            ctx.font = '9px "Fira Code"';
+            ctx.fillStyle = 'rgba(255,196,0,0.6)';
+            ctx.fillText('not instrumented on this reactor', w / 2, h / 2 + 10);
+            ctx.textAlign = 'left';
+            const shearEl = document.getElementById('shear-value');
+            if (shearEl) {
+                shearEl.textContent = window.UNAVAILABLE_GLYPH || '—';
+                shearEl.classList.add('reading-unavailable');
+            }
+            return;
+        }
+
         const maxVal = 5000;
         ctx.beginPath();
         for (let i = 0; i < data.length; i++) {
@@ -305,7 +331,13 @@
 
         // Update value
         const current = data[data.length - 1];
-        document.getElementById('shear-value').textContent = Math.round(current).toLocaleString();
+        const shearEl = document.getElementById('shear-value');
+        if (shearEl) {
+            shearEl.textContent = Number.isFinite(current)
+                ? Math.round(current).toLocaleString()
+                : (window.UNAVAILABLE_GLYPH || '—');
+            shearEl.classList.toggle('reading-unavailable', !Number.isFinite(current));
+        }
     }
 
 
@@ -828,7 +860,21 @@
         lastTime = timestamp;
         frameCount++;
 
-        updateSimulation(dt);
+        // The simulation runs ONLY in LOCAL mode.
+        //
+        // This used to be an unconditional call, so every frame overwrote live
+        // pH, temperature and vortex RPM with sine waves while the badge read
+        // LIVE UPLINK. A frame arriving from the reactor was replaced by
+        // `24.0 + Math.sin(t * 0.05) * 0.3` within 16 ms of being received. An
+        // operator watching the HUD during a real pH excursion would have seen
+        // a calm sine wave between 6.5 and 7.5.
+        if (dataMode() === 'LOCAL') {
+            updateSimulation(dt);
+        } else {
+            // Live or stale: no synthetic values, but the clock, the staleness
+            // check and the banner still need servicing.
+            updateLiveStatus();
+        }
         updateClock();
 
         // Render all widgets
@@ -875,6 +921,52 @@
 
     let bridge = null;
 
+    /**
+     * Where the numbers on screen are coming from: 'LOCAL', 'LIVE' or 'STALE'.
+     *
+     * The render loop consults this before deciding whether to simulate. With
+     * no bridge at all -- hud.js loaded on its own -- it is LOCAL, which is the
+     * honest answer and keeps the standalone demo working.
+     */
+    function dataMode() {
+        if (!bridge) return 'LOCAL';
+        return bridge.effectiveMode();
+    }
+    window.hudDataMode = dataMode;
+
+    /**
+     * Service the staleness indicator while live.
+     *
+     * `lastUpdate` was recorded on every frame and never read, so a dead uplink
+     * was indistinguishable from a healthy one: the badge stayed on LIVE UPLINK
+     * and the last frame's readings stayed on screen for as long as the page
+     * was open. This is the reader that was missing.
+     */
+    let _lastAnnouncedMode = null;
+    function updateLiveStatus() {
+        if (!bridge) return;
+        const mode = bridge.effectiveMode();
+        if (mode !== _lastAnnouncedMode) {
+            _lastAnnouncedMode = mode;
+            bridge._updateUplink(mode);
+            if (mode === 'STALE') {
+                console.warn('[HUD] uplink stale — readings on screen are the last frame received');
+            }
+        } else if (mode === 'STALE') {
+            // Keep the age in the badge ticking up, so it is obvious how old
+            // what you are looking at actually is.
+            bridge._updateUplink('STALE');
+        }
+        if (mode === 'STALE') {
+            // Grey out every reading: they are all equally out of date.
+            document.querySelectorAll('.stat-value, .shear-value, .kla-value')
+                .forEach((el) => el.classList.add('reading-stale'));
+        } else {
+            document.querySelectorAll('.reading-stale')
+                .forEach((el) => el.classList.remove('reading-stale'));
+        }
+    }
+
     function initTelemetryBridge() {
         if (typeof window.TelemetryBridge === 'undefined') {
             console.log('[HUD] TelemetryBridge not loaded — using LOCAL simulation only');
@@ -884,13 +976,17 @@
         bridge = new window.TelemetryBridge();
 
         bridge.onData = (liveState) => {
-            // Override internal simulation state with live data
+            // Adopt the live frame wholesale, nulls included. A null here means
+            // "no measurement", and it must survive into the widgets as such --
+            // the previous code would have been equally happy to copy a
+            // fabricated value, and the render loop then overwrote all of it
+            // with sine waves on the next frame anyway.
             state.ph = liveState.ph;
             state.density = liveState.density_g_l;
             state.temp = liveState.temperature_c;
             state.vortexRPM = liveState.vortexRPM;
-            state.shearRate = liveState.shearRate;
-            state.kLa = liveState.kLa;
+            state.shearRate = liveState.shearRate;   // null: not measured here
+            state.kLa = liveState.kLa;               // null: not measured here
             state.fleEfficiency = liveState.fleEfficiency;
             state.x1 = liveState.x1;
             state.x2 = liveState.x2;
@@ -899,19 +995,30 @@
             state.threatDetected = liveState.threatDetected;
             state.ledFreq = liveState.led_freq_hz;
 
-            // Use live history if available
-            if (bridge.getHistory('shear').length > 10) {
-                state.shearHistory = bridge.getHistory('shear');
+            // Use live history if available. The shear buffer is no longer fed
+            // on live frames -- shearRate is null -- so it stays whatever the
+            // local simulation last left, which is why the guard below drops
+            // any buffer that is not made of numbers.
+            const shearHist = bridge.getHistory('shear')
+                .filter((v) => typeof v === 'number' && Number.isFinite(v));
+            if (shearHist.length > 10) {
+                state.shearHistory = shearHist;
+            } else {
+                state.shearHistory = [];   // nothing truthful to plot
             }
-            if (bridge.getHistory('density').length > 10) {
-                state.growthHistory = bridge.getHistory('density');
+            const densHist = bridge.getHistory('density')
+                .filter((v) => typeof v === 'number' && Number.isFinite(v));
+            if (densHist.length > 10) {
+                state.growthHistory = densHist;
             }
 
             // Apply to DOM elements
             window.applyTelemetryToHUD(liveState);
+            updateLiveStatus();
         };
 
         bridge.onConnectionChange = (mode) => {
+            _lastAnnouncedMode = mode;
             addTerminalLine();  // Log the connection event
         };
 
