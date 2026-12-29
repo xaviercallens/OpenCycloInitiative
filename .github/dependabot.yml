@@ -1,0 +1,50 @@
+# Dependency updates for the OpenCyclo Initiative.
+#
+# Only ecosystems that are actually present in this repository are declared:
+# three requirements.txt files (pip), one package.json (npm), and the GitHub
+# Actions workflows. The OpenFOAM case under physics/openfoam has no manifest
+# Dependabot understands and is not listed.
+version: 2
+updates:
+  # --- Python ---------------------------------------------------------------
+  - package-ecosystem: "pip"
+    directory: "/software/opencyclo_os"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(os)"
+
+  - package-ecosystem: "pip"
+    directory: "/physics/cyclo_twin"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(twin)"
+
+  - package-ecosystem: "pip"
+    directory: "/physics/cyclo_earth"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(earth)"
+
+  # --- JavaScript -----------------------------------------------------------
+  - package-ecosystem: "npm"
+    directory: "/software/hud_v1.1"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(hud)"
+
+  # --- GitHub Actions -------------------------------------------------------
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(ci)"

@@ -139,3 +139,31 @@ The commands, with the test counts they produce, are in the
 [Run it yourself](README.md#run-it-yourself) section of the README. `pytest`
 from the repository root will not pick all three up — each suite needs its own
 `PYTHONPATH`.
+
+## 🔒 Branch protection on `main`
+
+**None of this is enforced today.** The rules below are what this project
+expects of a change to `main`; GitHub is not currently configured to require
+any of them. Branch protection is a repository setting, and only the
+repository owner (@xaviercallens) can turn it on. Until they do, treat the
+list as convention, not as a control — the pull request process above is the
+only thing standing between a change and `main`.
+
+What is expected, and what is **not** yet in place:
+
+| Expectation | Enforced today |
+| --- | --- |
+| Review required before a merge to `main` — at least one approval, and for the paths in [.github/CODEOWNERS](.github/CODEOWNERS) an approval from the code owner | **No** |
+| Required status checks — `CI` (control system, digital twin, planetary simulator, hygiene) and `Claims Guard` must report before a merge is allowed | **No** |
+| No direct pushes to `main` — every change arrives through a pull request | **No** |
+
+[.github/CODEOWNERS](.github/CODEOWNERS) routes review requests to the owner
+for OpenCyclo OS, the safety documents, the claims guard and the CI
+workflows. It routes them. It does **not** require an approval unless branch
+protection is configured with "Require review from Code Owners".
+
+This matters more here than the wording suggests. `SAFETY.md` says that
+nothing in this repository has run on hardware and that the `CO2Interlock` in
+`ph_stat_co2.py` is not a safety device. The review expectation above is not
+a substitute for either statement — it is a request that changes to that file
+be seen by someone before they land, nothing stronger.
