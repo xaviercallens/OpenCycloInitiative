@@ -21,7 +21,7 @@ simple-pid>=2.0.0,<3.0
 # RPi.GPIO
 
 # For analog pH sensor via ADS1115 ADC (garage profile)
-adafruit-circuitpython-ads1x15>=2.2.0,<3.0
+adafruit-circuitpython-ads1x15>=3.0.6,<4.0
 adafruit-blinka>=8.0.0,<9.0
 
 # ── Logging & Utilities ──────────────────────
