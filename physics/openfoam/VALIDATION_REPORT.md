@@ -96,8 +96,13 @@ The prototype is **not** cleared for physical construction. Before a wet run:
 1. Produce real CAD geometry and a watertight `vessel.stl` (OQ-1).
 2. Build a complete, runnable OpenFOAM case and settle OQ-5 and OQ-4.
 3. Fix the synthetic-label projection before training anything (OQ-2).
-4. Calibrate the density soft sensor, and do not enable automated harvest
-   until it is calibrated.
+4. Calibrate the density soft sensor. Automated harvest is now BLOCKED in
+   code until it is: `main_loop._density_may_actuate` refuses to actuate on
+   an uncalibrated sensor, because with the shipped placeholder coefficients
+   the polynomial is the identity and the "g/L" reading is a green/red colour
+   ratio. A ratio of 2.0 is reachable by a dense culture and the trigger is
+   2.0 g/L, so the valve could open at a true density nobody had measured.
+   An operator can still override, explicitly and with a logged warning.
 5. Read `SAFETY.md` and fit the hardware protections it lists. The software
    interlocks cannot substitute for a normally-closed solenoid, mechanical
    pressure relief, and an independent pH alarm.
