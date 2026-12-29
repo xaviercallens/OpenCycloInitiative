@@ -53,6 +53,18 @@ SECONDS_PER_YEAR = 365.25 * 86400
 PRE_INDUSTRIAL_CO2 = 280.0      # ppm
 CURRENT_CO2 = 421.0             # ppm (2025 baseline)
 
+#: Which carbon model run_simulation uses.
+#:   "impulse_response" -- Joos et al. (2013) PD100 impulse response with the
+#:       AR6 TCRE, via carbon_cycle.py. The sinks are the DECAY of the
+#:       response function, so sink weakening and sink reversal are produced
+#:       by the model rather than assumed away by a constant.
+#:   "one_box" -- the previous bookkeeping: an explicit sink subtracted from
+#:       emissions, then an equilibrium sensitivity relaxed through a single
+#:       15-year time constant. Kept so the two can be compared, and because
+#:       the web front end and simple_climate_step's own tests exercise it.
+CARBON_MODEL_IMPULSE_RESPONSE = "impulse_response"
+CARBON_MODEL_ONE_BOX = "one_box"
+
 # Vegetated land area, used to scale a per-hectare soil response up to the
 # global terrestrial sink. ~104 million km^2 carries vegetation; global
 # cropland is ~1.6e9 ha of it.
@@ -147,6 +159,14 @@ class ClimateBaseline:
     # W/m² is computed. Kept because the web front end reads this config
     # shape; it is not a parameter of the model as it stands.
     co2_radiative_efficiency: float = 5.35  # W/m² per ln(CO₂/CO₂_ref)
+
+    #: Which carbon model run_simulation uses; see CARBON_MODEL_* above.
+    #: With "impulse_response" the ocean_sink_gtc_yr and
+    #: terrestrial_sink_gtc_yr fields below are NOT used -- the sink is the
+    #: decay of the response function -- and climate_sensitivity is not used
+    #: either, because the temperature comes from TCRE. They are left in place
+    #: because the web front end reads this config shape.
+    carbon_model: str = CARBON_MODEL_IMPULSE_RESPONSE
 
 
 @dataclass
@@ -403,6 +423,24 @@ def simple_climate_step(
 
 
 # ──────────────────────────────────────────────
+# The published carbon cycle (carbon_cycle.py, same directory)
+# ──────────────────────────────────────────────
+
+def _load_carbon_cycle():
+    """Import carbon_cycle.py beside this file, package or not."""
+    import importlib.util
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location(
+        "cyclo_earth_carbon_cycle", os.path.join(here, "carbon_cycle.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+carbon_cycle = _load_carbon_cycle()
+
+# ──────────────────────────────────────────────
 # Main Simulation Loop
 # ──────────────────────────────────────────────
 
@@ -446,6 +484,27 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
     cumulative_removed = 0.0
     cumulative_biochar = 0.0
 
+    # Under the impulse-response model the concentration is not stepped: it is
+    # the convolution of the whole emission history with the response
+    # function, so the history itself has to be kept. `co2_initial` is the
+    # background the perturbation is measured from.
+    if config.climate.carbon_model not in (CARBON_MODEL_IMPULSE_RESPONSE,
+                                          CARBON_MODEL_ONE_BOX):
+        raise ValueError(
+            f"unknown carbon_model {config.climate.carbon_model!r}; expected "
+            f"{CARBON_MODEL_IMPULSE_RESPONSE!r} or {CARBON_MODEL_ONE_BOX!r}. "
+            f"Rejecting rather than defaulting: a typo here would silently "
+            f"select the unsourced one-box model and the caller would never "
+            f"know which physics produced the answer.")
+    use_irf = config.climate.carbon_model == CARBON_MODEL_IMPULSE_RESPONSE
+    emission_history: list[float] = []
+    emission_history_bau: list[float] = []
+    co2_initial = config.climate.co2_ppm
+    temp_initial = config.climate.temperature_anomaly_c
+    cumulative_emissions_gtc = 0.0
+    cumulative_emissions_bau_gtc = 0.0
+    peak_perturbation_gtc = 0.0
+
     n_years = int((config.end_year - config.start_year) / config.dt_years)
 
     for i in range(n_years + 1):
@@ -465,11 +524,17 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         # atmospheric excess and vanish as it does, which is what stops the
         # business-as-usual case from showing a decline it has no mechanism
         # for. The response is linear here; the real one is not.
-        excess_now = max(0.0, co2 - PRE_INDUSTRIAL_CO2)
         excess_ref = CURRENT_CO2 - PRE_INDUSTRIAL_CO2
-        sink_scale = excess_now / excess_ref
-        natural_sink = sink_scale * (config.climate.ocean_sink_gtc_yr +
-                                     config.climate.terrestrial_sink_gtc_yr)
+        if use_irf:
+            # No explicit sink term. Subtracting one here AND letting the
+            # response function decay would count the sinks twice, which is
+            # the same error the 0.45 airborne fraction made before #2.
+            natural_sink = 0.0
+        else:
+            excess_now = max(0.0, co2 - PRE_INDUSTRIAL_CO2)
+            sink_scale = excess_now / excess_ref
+            natural_sink = sink_scale * (config.climate.ocean_sink_gtc_yr +
+                                         config.climate.terrestrial_sink_gtc_yr)
 
         # PSC fluxes.
         #
@@ -498,16 +563,54 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         cumulative_removed += psc_removal * config.dt_years
 
         # BAU: no PSC. Its own concentration drives its own sinks.
-        excess_bau = max(0.0, co2_bau - PRE_INDUSTRIAL_CO2)
-        natural_sink_bau = (excess_bau / excess_ref) * (
-            config.climate.ocean_sink_gtc_yr +
-            config.climate.terrestrial_sink_gtc_yr
-        )
+        if use_irf:
+            natural_sink_bau = 0.0
+        else:
+            excess_bau = max(0.0, co2_bau - PRE_INDUSTRIAL_CO2)
+            natural_sink_bau = (excess_bau / excess_ref) * (
+                config.climate.ocean_sink_gtc_yr +
+                config.climate.terrestrial_sink_gtc_yr
+            )
         net_bau = fossil - natural_sink_bau
 
         # Climate step
-        co2, temp = simple_climate_step(co2, temp, net_emissions, config.climate, config.dt_years)
-        co2_bau, temp_bau = simple_climate_step(co2_bau, temp_bau, net_bau, config.climate, config.dt_years)
+        if use_irf:
+            # Concentration: convolve the emission history with the Joos et
+            # al. (2013) response. Each year's flux decays on its own clock,
+            # so a removal is partly given back as the sinks weaken -- the
+            # behaviour a constant sink could not express.
+            emission_history.append(net_emissions)
+            emission_history_bau.append(net_bau)
+
+            perturbation = sum(
+                flux * config.dt_years
+                * carbon_cycle.irf_co2((len(emission_history) - 1 - k)
+                                       * config.dt_years)
+                for k, flux in enumerate(emission_history))
+            perturbation_bau = sum(
+                flux * config.dt_years
+                * carbon_cycle.irf_co2((len(emission_history_bau) - 1 - k)
+                                       * config.dt_years)
+                for k, flux in enumerate(emission_history_bau))
+            peak_perturbation_gtc = max(peak_perturbation_gtc,
+                                        abs(perturbation), abs(perturbation_bau))
+
+            co2 = max(200.0, co2_initial + perturbation * carbon_cycle.PPM_PER_GTC)
+            co2_bau = max(200.0,
+                          co2_initial + perturbation_bau * carbon_cycle.PPM_PER_GTC)
+
+            # Temperature: AR6 TCRE on cumulative emissions, added to the
+            # observed starting anomaly. Not an equilibrium sensitivity
+            # relaxed through a 15-year constant.
+            cumulative_emissions_gtc += net_emissions * config.dt_years
+            cumulative_emissions_bau_gtc += net_bau * config.dt_years
+            temp = temp_initial + carbon_cycle.temperature_from_cumulative(
+                cumulative_emissions_gtc)
+            temp_bau = temp_initial + carbon_cycle.temperature_from_cumulative(
+                cumulative_emissions_bau_gtc)
+        else:
+            co2, temp = simple_climate_step(co2, temp, net_emissions, config.climate, config.dt_years)
+            co2_bau, temp_bau = simple_climate_step(co2_bau, temp_bau, net_bau, config.climate, config.dt_years)
 
         # Record
         results["years"].append(round(year, 1))
@@ -561,7 +664,45 @@ def run_simulation(config: Optional[SimulationConfig] = None) -> dict:
         "net_co2_per_kg_biomass": round(
             reactor_performance.net_co2_per_kg_biomass(
                 config.fleet.grid_gco2e_per_kwh, config.fleet.lighting), 4),
+        "carbon_model": config.climate.carbon_model,
     }
+
+    # Say which model produced these numbers, where it came from, and what it
+    # does not cover -- in the results themselves, so a consumer of this dict
+    # cannot read the temperature series without the caveat travelling with it.
+    if use_irf:
+        within, calibration_message = (
+            carbon_cycle.check_perturbation_within_calibration(
+                peak_perturbation_gtc))
+        results["carbon_model"] = {
+            "name": config.climate.carbon_model,
+            "carbon_cycle_source": carbon_cycle.JOOS_2013_SOURCE,
+            "temperature_source": carbon_cycle.TCRE_SOURCE,
+            "peak_perturbation_gtc": round(peak_perturbation_gtc, 2),
+            "within_calibration": within,
+            "calibration_note": calibration_message,
+            "reversibility_caveat":
+                carbon_cycle.NEGATIVE_EMISSIONS_ASYMMETRY_CAVEAT,
+            "linearity_caveat": carbon_cycle.LINEARITY_CAVEAT,
+        }
+        # The temperature interval, which a single TCRE value hides. At the
+        # end of a scenario the AR6 likely range alone is wide.
+        low, high = carbon_cycle.temperature_likely_range(
+            cumulative_emissions_gtc)
+        results["temperature_c_likely_low"] = round(temp_initial + low, 3)
+        results["temperature_c_likely_high"] = round(temp_initial + high, 3)
+    else:
+        results["carbon_model"] = {
+            "name": config.climate.carbon_model,
+            "carbon_cycle_source":
+                "none: a constant sink subtracted from emissions, scaled "
+                "linearly by the atmospheric excess. Not a published model.",
+            "temperature_source":
+                "none: an equilibrium sensitivity relaxed through a single "
+                "15-year ocean time constant. Equilibrium is reached over "
+                "centuries, so this overstates near-term warming and "
+                "understates the long-term commitment.",
+        }
 
     return results
 

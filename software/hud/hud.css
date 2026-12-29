@@ -763,3 +763,35 @@ canvas {
         opacity: 1;
     }
 }
+/* ═══════════════════════════════════════════════════════
+   UNAVAILABLE AND STALE READINGS
+
+   A reading with no measurement behind it must not look like a reading. The
+   HUD used to show a fabricated shear figure and a fabricated kLa in the same
+   cyan as the real pH and temperature, and after the uplink died it went on
+   showing the last frame's numbers indefinitely with the badge still reading
+   LIVE UPLINK. These two classes are how a widget says "I do not know".
+   ═══════════════════════════════════════════════════════ */
+
+.reading-unavailable {
+    color: rgba(255, 196, 0, 0.75) !important;   /* amber, not cyan */
+    text-shadow: none !important;                 /* no glow: it is not live */
+    font-style: italic;
+    letter-spacing: 0.05em;
+    cursor: help;
+}
+
+.reading-stale {
+    opacity: 0.45;
+    text-decoration: line-through;
+    text-decoration-color: rgba(255, 196, 0, 0.5);
+    text-shadow: none !important;
+}
+
+.reading-stale::after {
+    content: ' (stale)';
+    font-size: 0.7em;
+    opacity: 0.8;
+    text-decoration: none;
+    letter-spacing: 0;
+}

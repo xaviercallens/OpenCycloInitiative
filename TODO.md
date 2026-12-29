@@ -192,7 +192,7 @@ Integration milestones are marked **[INT]**.
 - [x] `system/decomposeParDict` — 8-core scotch MPI decomposition
 
 ### 4.5 Validation & Post-processing
-- [x] **Primary validation criterion:** Max turbulent shear rate (G_max) in pump impeller and vortex core ≤ 3,000 s⁻¹ critical threshold for *Chlorella* cell wall integrity
+- [ ] **Primary validation criterion:** Max turbulent shear rate (G_max) in pump impeller and vortex core ≤ 3,000 s⁻¹ — **unticked: the 3,000 s⁻¹ figure is uncited (see OQ-5), and the CFD that would measure G_max is recorded as unbuilt in `physics/openfoam/VALIDATION_REPORT.md`.** Neither half of this criterion is established.
 - [ ] `system/functionObjects/` — field monitoring: `volFieldValue` for G_max, `streamlines` for vortex visualization
 - [ ] Generate: velocity contour plots, shear rate maps, kLa distribution
 - [x] `physics/openfoam/VALIDATION_REPORT.md` — document convergence, mesh independence study, and biological validation criteria pass/fail
@@ -328,7 +328,7 @@ Integration milestones are marked **[INT]**.
 | OQ-2 | Software | YOLOv8 biosecurity training dataset does not yet exist | ML / Biology |
 | OQ-3 | Software | PID gains require tuning on live culture — cannot be determined analytically | Software + Biology |
 | OQ-4 | Software | LED PWM exact frequency formula requires CFD angular velocity output — RESOLVED from CFD data | Software + CFD |
-| OQ-5 | CFD | Max allowable shear rate threshold (G_max) for *Chlorella* vulgaris not quantified in spec — RESOLVED to 3,000 s⁻¹ | CFD + Biology |
+| OQ-5 | CFD | Max allowable shear rate threshold (G_max) for *Chlorella vulgaris* — **REOPENED, was marked RESOLVED to 3,000 s⁻¹ with no citation.** No source for that figure exists anywhere in this repository and none was found. `physics/openfoam/VALIDATION_REPORT.md` separately notes it is quoted in s⁻¹ while being described as a stress. Reported tolerances across microalgae span orders of magnitude and *Chlorella* is a green alga, the group Wang & Lan (2018) rank as the most shear-tolerant, so a threshold borrowed from another organism is not conservative — it may over-constrain the pump for no measured reason. `physics/cyclo_twin/growth_limits.py` now reports the Kolmogorov length against cell size as a sourced diagnostic instead, and deliberately applies no damage rate. Closing this needs a measurement on this strain. | CFD + Biology |
 | OQ-6 | Hardware | Top manifold material decision pending (Delrin vs. HDPE) — RESOLVED (Delrin chosen) | Hardware lead |
 | OQ-7 | Wetware | Biomass density harvest trigger threshold not specified — needs biological data | Biology |
 | OQ-8 | Wetware | UV-C dose and bag filter micron rating not specified | Biology |

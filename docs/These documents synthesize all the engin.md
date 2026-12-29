@@ -22,7 +22,47 @@ By pushing microalgae to their absolute thermodynamic limits, a single OpenCyclo
 ## 🚀 WHAT'S NEW IN VERSION 1.0? (The Engineering Upgrades)
 Version 1.0 transitions OpenCyclo from a theoretical concept into a rigorously constrained, mathematically proven biomanufacturing platform. Key upgrades include:
 
-* **Locked Hydrodynamic Geometry:** Resolved the Rankine vortex collapse by standardizing a **3:1 Height-to-Diameter ratio** (1,000L SMU) with a precise **38mm tangential inlet offset**, guaranteeing optimal cyclonic flow without exceeding the 3,000 s⁻¹ cellular shear limit.
+* **Locked Hydrodynamic Geometry:** a **3:1 Height-to-Diameter ratio**
+  (1,000 L SMU) with a **38 mm tangential inlet offset**. The claim that
+  this "guarantees optimal cyclonic flow without exceeding the 3,000 s⁻¹
+  cellular shear limit" is withdrawn on both counts: there is no such
+  established limit (below), and no CFD run exists to show what this
+  geometry produces — `physics/openfoam/` contains no OpenFOAM case, so the
+  vortex behaviour is unverified as well as the threshold.
+  > [!WARNING]
+  > **The 3,000 s⁻¹ shear limit is withdrawn. It is uncited, and the unit is
+  > wrong as well as the number.**
+  >
+  > No source for that figure exists anywhere in this repository and none was
+  > found for *Chlorella vulgaris* in this geometry. It is also quoted in s⁻¹,
+  > which is a **rate**, while the documents describe it as a **stress** (Pa).
+  > Those are different quantities and the conversion between them needs the
+  > local viscosity, so the figure is not merely unsourced — it does not say
+  > what it claims to say.
+  >
+  > **No replacement threshold is given, because there isn't one.** Reported
+  > damage onset across microalgae spans orders of magnitude, from a shear rate
+  > of 0.1 /s for the dinoflagellate *Protoceratium reticulatum* to shear
+  > stresses of 88 Pa for other species. *Chlorella* is a green alga, the group
+  > Wang & Lan (2018) rank as the **most** shear-tolerant, so a threshold
+  > borrowed from another organism is **not conservative** — it may
+  > over-constrain the pump for no measured reason, which is a cost, not a
+  > safety margin.
+  >
+  > **What is used instead:** `physics/cyclo_twin/growth_limits.py` reports the
+  > **Kolmogorov length** η = (ν³/ε)^¼ against the cell diameter, which is a
+  > sourced, dimensionally correct diagnostic for whether turbulent eddies can
+  > reach a cell at all. For a 5 µm cell, η falls to cell size only at about
+  > **1,139 W/kg** of dissipation. It deliberately applies **no damage rate**,
+  > because none is measured.
+  >
+  > **What would settle it:** a viability measurement on this strain
+  > (*C. vulgaris* UTEX 2714) in this geometry — cell counts or
+  > photosynthetic-yield (F_v/F_m) decline against measured dissipation or
+  > impeller tip speed, over a residence time comparable to the reactor's. Until
+  > that exists, OQ-5 is open and the pump limit rests on no measured
+  > constraint. See `TODO.md` OQ-5 and
+  > `physics/openfoam/VALIDATION_REPORT.md`.
 * **The "Flashing Light Effect" (FLE) AI Sync:** New Python PID controllers dynamically synchronize the VFD pump frequency with LED PWM pulsing (50-100Hz), cutting energy draw by 50% while maximizing photon absorption.
 * **YOLOv8 Biosecurity Vision:** Replaced fragile $5,000 optical probes with a cheap 1080p webcam and a quantized YOLOv8 model. The AI estimates density via RGB gradients and hunts for invasive rotifers in real-time using a custom Synthetic-to-Real data pipeline.
 * **CycloTwin Digital Twin:** A fully functioning physics simulator coupling **OpenFOAM**, **NVIDIA Modulus (PINNs)**, and **ROS 2** for Software-in-the-Loop (SITL) AI testing.
@@ -130,7 +170,16 @@ Version 1.0 marks the transition of the Cycloreactor from a conceptual fluid-dyn
 ### 1. Hardware & Fluid Dynamic Updates
 *   **Locked H:D Ratio (OQ-1):** The reactor aspect ratio is now strictly locked at **3:1** (2,000mm height × 750mm diameter) yielding a 978L working volume to maintain vortex stability without bubble coalescence.
 *   **Tangential Inlet Geometry (OQ-2):** Offset is hardcoded to **356mm from center**. This $0^\circ$ horizontal entry induces a perfect Rankine vortex, preventing mechanical shear while maximizing fluid spin.
-*   **Shear Limit Constraints (OQ-3):** VFD pumps are now limited to 100 L/min ($6,000 \text{ L/hr}$). This limits turbulent shear rate ($\dot{\gamma}$) to $< 3,000 \text{ s}^{-1}$, preventing the physical shredding of *Chlorella* cell walls.
+*   **Pump Flow Limit:** VFD pumps are limited to 100 L/min
+    ($6,000 \text{ L/hr}$). **The stated reason for that limit does not
+    hold.** It was justified as keeping the turbulent shear rate
+    ($\dot{\gamma}$) below $3,000 \text{ s}^{-1}$ and so "preventing the
+    physical shredding of *Chlorella* cell walls" — a threshold that is
+    uncited and dimensionally confused (see below). The flow limit may well
+    be the right engineering choice for other reasons, such as pump duty,
+    cavitation at the tangential inlet, or power draw; it is kept here, but
+    it is no longer presented as protecting the cells, because nothing
+    measured says it does.
 *   **Volumetric LED Placement (OQ-4):** Light guides are now positioned at a Pitch Circle Diameter (PCD) of 375mm, eliminating the "dark core" and guaranteeing exposure via the Flashing Light Effect (FLE).
 
 ### 2. Software & AI (OpenCyclo OS)
