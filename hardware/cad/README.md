@@ -87,17 +87,30 @@ Refer to `BOM.csv` in this directory for quantities and part numbers.
 > `BOM.csv` describes the main vessel as "Main PBR Cylinder 1000L ... OD 300mm
 > length 1200mm" — a capacity and a geometry that contradict each other by a
 > factor of twelve on the same line. The geometry has been corrected in
-> `01_Polycarbonate_Vessel.py`; the BOM has not, because it is a git-lfs
-> pointer and `.gitattributes` routes every `*.csv` through the lfs filter.
+> `01_Polycarbonate_Vessel.py`; the BOM has not. It is **no longer a git-lfs
+> pointer** — it was un-LFS'd and is plain text in the tree — so the obstacle
+> is now only that nobody has reconciled the line.
 > Treat its quantities as unverified. "Fabrication readiness" is not a property
 > this BOM has: no part of it has been quoted, sourced or built.
 
 ### Notice to Fabricators:
-**Do not fabricate from this directory.** The tracked geometry is empty, the
-wall thickness in `01_Polycarbonate_Vessel.py` is a placeholder that has not
-been derived from a stress calculation, and the hydrodynamic claims the
-geometry was said to satisfy have never been simulated — see
-`physics/openfoam/VALIDATION_REPORT.md`.
+**Do not fabricate from this directory.** Five solids are now tracked
+(`01_Polycarbonate_Vessel.step`, `02_Hydro_Base_60deg.step`,
+`03_Top_Manifold.step`, `04_Hydrocyclone_Harvester.stl`,
+`CV_SMU1000_Master.step`) and `hardware/cad/tests` checks that the generators
+run and that the exported geometry has the dimensions claimed — that sentence
+used to say the tracked geometry was empty, and it is not any more. It still
+says do not fabricate, for the reasons that did not change: the wall thickness
+in `01_Polycarbonate_Vessel.py` is a placeholder that has not been derived
+from a stress calculation, no part has been quoted or sourced, and the
+hydrodynamic claims the geometry was said to satisfy have never been
+simulated — see `physics/openfoam/VALIDATION_REPORT.md`.
+
+> [!NOTE]
+> **TO BE REVIEWED OR IMPROVED.** A dimension check is not a structural one.
+> What would decide whether this vessel is safe: a stress calculation for the
+> polycarbonate wall at the working pressure and temperature, and a burst or
+> proof test on a built article. Neither exists.
 
 The tangent angle on the 02 Hydro Base is described as defining the Rankine
 vortex angular velocity. No simulation in this repository has established that

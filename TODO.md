@@ -332,3 +332,72 @@ Integration milestones are marked **[INT]**.
 | OQ-6 | Hardware | Top manifold material decision pending (Delrin vs. HDPE) — RESOLVED (Delrin chosen) | Hardware lead |
 | OQ-7 | Wetware | Biomass density harvest trigger threshold not specified — needs biological data | Biology |
 | OQ-8 | Wetware | UV-C dose and bag filter micron rating not specified | Biology |
+
+---
+
+## 📌 v2 to-do list — what is actually left, 2026-12-29
+
+> Added when the v2 pull requests were merged. The plan above is the **original
+> plan**, with its ticks from February; this section is the state of the
+> repository as the code and the tests in it stand today. Where the two
+> disagree, this section is the one that was checked.
+>
+> Nothing here is a feature request. Every entry is either a measurement that
+> has never been taken, a model that does not exist, a deliverable that is
+> empty, or a decision that belongs to the maintainer.
+
+### 🔬 Still to be measured physically — nothing in this repository can supply these
+
+| What | Why it blocks | Where it bites |
+|---|---|---|
+| Shear tolerance of *Chlorella vulgaris* in this geometry | OQ-5 is **reopened**; the withdrawn 3,000 s⁻¹ was uncited and quoted in s⁻¹ while described as a stress | [`physics/cyclo_twin/growth_limits.py`](physics/cyclo_twin/growth_limits.py) reports the Kolmogorov length as a sourced diagnostic instead and applies **no** damage rate · [issue #28](https://github.com/xaviercallens/OpenCycloInitiative/issues/28) |
+| kLa of the helical stator geometry | Every gas-transfer figure is a correlation fitted to nothing | [issue #28](https://github.com/xaviercallens/OpenCycloInitiative/issues/28) · [`physics/openfoam/VALIDATION_REPORT.md`](physics/openfoam/VALIDATION_REPORT.md) |
+| Biomass density ↔ colour-ratio calibration | The harvest valve stays **shut**: `vision_density.py` refuses to act on an uncalibrated ratio | [`software/opencyclo_os/vision_density.py:53`](software/opencyclo_os/vision_density.py#L53) · OQ-3, OQ-7 |
+| Carbon content of the actual culture (CHNS) | Decides 0.505 generic against 0.48119 from the published formula — a ~5% swing on every CO₂ figure | sister repo `symbioticfactory`, `twin/stoichiometry.py` |
+| PID gains on a live culture | Cannot be derived analytically | OQ-3 |
+| UV-C dose and bag-filter micron rating | Never specified | OQ-8 |
+| Polycarbonate wall stress at working pressure | `01_Polycarbonate_Vessel.py` wall thickness is a **placeholder**; the CAD suite checks dimensions, not strength | [`hardware/cad/README.md`](hardware/cad/README.md) |
+
+### 🧮 Still to be modelled
+
+- [ ] **An OpenFOAM case that can start.** `physics/openfoam/` holds two Markdown files and no mesh, no geometry, no `blockMeshDict`, no `fvSchemes`, no `fvSolution`. → [issue #26](https://github.com/xaviercallens/OpenCycloInitiative/issues/26)
+- [ ] **Wire `projection.py` into `render_vdb.py`.** The 3D→2D projection the YOLO labels needed now **exists and is tested** — and is imported by nothing but its own test. `generate_yolo_annotation` still writes uniform random boxes and still raises `NotImplementedError` unless `allow_fake_labels=True`. What is left: feed it the camera intrinsics/extrinsics and the contaminants' world positions, add the occlusion test, then delete the random branch. → [`physics/cyclo_twin/synthetic_vision/render_vdb.py:332`](physics/cyclo_twin/synthetic_vision/render_vdb.py#L332) · [issue #27](https://github.com/xaviercallens/OpenCycloInitiative/issues/27)
+- [ ] **A YOLOv8 training set.** Until the line above is done there is no dataset: a detector trained on the current labels learns noise. → OQ-2
+- [ ] **Compare the carbon cycle against a real reduced-complexity model.** `cyclo_earth.py` now runs the Joos et al. (2013) PD100 impulse response and the AR6 TCRE, not Hector — **no Hector has ever run here**, and `build_hector_wasm.sh` was never wired in. The sliders can push the perturbation past the 100 GtC pulse the fit was made for; `within_calibration()` reports when they do, and beyond it the response is extrapolated. → [issue #30](https://github.com/xaviercallens/OpenCycloInitiative/issues/30)
+- [ ] **Derive a fleet ceiling from a physical limit.** `genesis.js` caps the fleet at `maxModules = 1e10`, a round number with nothing behind it — 1e13 L of culture, more than a cubic kilometre of reactor. It exists to stop the exponential running away on screen. → [`software/cyclo_earth_web/genesis.js:257`](software/cyclo_earth_web/genesis.js#L257)
+- [ ] **Seed the HUD's LOCAL simulation from commissioning setpoints.** Every seed value in `hud.js` (3400 RPM, pH 6.8, 24.1 °C, 1240 s⁻¹, kLa 135, 98.7%) is invented, and the shear figure belongs to the threshold OQ-5 withdrew. Safe only because the badge reads `LOCAL SIM`. → [`software/hud/hud.js:26`](software/hud/hud.js#L26)
+- [ ] **Reconcile `BOM.csv`.** "Main PBR Cylinder 1000L … OD 300 mm length 1200 mm" contradicts itself by a factor of twelve on one line. It is no longer a git-lfs pointer, so nothing stands in the way but the work. → [`hardware/cad/README.md`](hardware/cad/README.md)
+- [ ] **Add DOIs.** Zero across 43 documents and 41 Python files. → [issue #25](https://github.com/xaviercallens/OpenCycloInitiative/issues/25)
+
+### 🚫 What the simulations now REFUTE
+
+These are results, not gaps. They were produced by the v2 merges and they
+contradict what this repository used to claim:
+
+- **The fleet is a net carbon SOURCE on the French grid.** Charged for its own
+  electricity, the reactors fix +0.043 GtCO₂/yr in 2100 and emit −0.052. Any
+  removal reported above that line is the biochar and soil terms, **not the
+  reactors**.
+- **There is no "Golden Cross" by 2050, and none by 2100.** The earlier 2041
+  crossing came from subtracting a constant 5.6 GtC/yr natural sink from the
+  fleet's ledger — the biosphere's own sinks credited to the reactors. Under
+  the published impulse response the most aggressive scenario never crosses zero.
+- **The 3,000 s⁻¹ shear limit does not exist.** Uncited, wrong unit, and
+  borrowed from organisms less shear-tolerant than *Chlorella*.
+- **The browser model was never a Hector/MAGICC port.** It is about a hundred
+  lines of arithmetic; it now runs the same published response as the Python.
+
+### ❓ Decisions that are Xav's, not the code's
+
+- [ ] **Frame or vessel?** A 1,000 L vessel overhangs its own chassis by 731 mm. → [issue #22](https://github.com/xaviercallens/OpenCycloInitiative/issues/22) — **open on purpose, not decided here.**
+- [ ] **The v1.0.0 tag.** It exists on `origin` while `RELEASE_v1.0.0.md` says it does not. The tag is kept untouched; `v2.0.0-unvalidated` is published beside it as a pre-release. → [issue #23](https://github.com/xaviercallens/OpenCycloInitiative/issues/23)
+- [ ] **Branch protection.** `CODEOWNERS` routes review requests; it enforces nothing. Only the repository owner can turn protection on. → [`CONTRIBUTING.md`](CONTRIBUTING.md)
+
+### 📭 Empty deliverables, named so nobody mistakes them for finished
+
+| Path | What is actually there |
+|---|---|
+| `physics/openfoam/` | Two Markdown files. No case, no mesh, no geometry. |
+| YOLOv8 dataset | Does not exist. The label writer refuses to run by default. |
+| `hardware/cad/*.step`, `*.stl` | **Five real solids** since PR #8, checked for dimensions by 18 tests — and **not** checked for strength, and not quoted or sourced. |
+| `BOM.csv` | Plain text, self-contradictory, unquoted. |

@@ -340,6 +340,19 @@ def generate_yolo_annotation(
     blocked on "empirical validation of the synthetic domain gap" -- there is
     no domain to have a gap, because the labels do not describe the images.
 
+    TO BE REVIEWED OR IMPROVED -- HALF OF THE FIX IS HERE AND UNUSED.
+    `synthetic_vision/projection.py` now implements exactly the geometry this
+    docstring asks for: world position to pixel coordinates, projected extent
+    at depth, clamping and an outside-frame test. It is imported by NOTHING
+    except its own test. This function still writes uniform random boxes and
+    still refuses to run without `allow_fake_labels=True`.
+
+    What is left: pass the camera intrinsics and extrinsics and the
+    contaminants' world positions from the render config into
+    `projection.project_particle`, add the occlusion test against the vessel
+    geometry (which projection.py deliberately does not do), and then delete
+    the random branch below and the `allow_fake_labels` flag with it.
+
     To fix this properly you need, per contaminant: its world position at the
     frame's time, the camera's intrinsics and extrinsics from the render
     config, a projection to pixel coordinates, the projected extent of the

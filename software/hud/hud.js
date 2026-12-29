@@ -29,6 +29,15 @@
     // simulation's starting point, which is legitimate while the badge reads
     // LOCAL SIM -- the render loop no longer lets any of this reach the screen
     // while a live uplink is up.
+    //
+    // TO BE REVIEWED OR IMPROVED: every number below is an invented
+    // plausible-looking value, not a setpoint from anywhere. 3400 RPM, pH
+    // 6.8, 24.1 degC, 1240 s-1 of shear, kLa 135, 98.7% efficiency -- none
+    // is cited, none is a design target recorded in the specifications, and
+    // the shear figure in particular belongs to a threshold this project
+    // WITHDREW (see TODO.md, OQ-5). They are safe here only because the badge
+    // says LOCAL SIM. What would make them defensible: seeding from the
+    // commissioning setpoints of a built reactor. There is no built reactor.
     const state = {
         time: 0,
         vortexRPM: 3400,
