@@ -13,7 +13,7 @@
 # of the project; there is no upper bound here because nothing in this
 # directory needs one.
 
-numpy>=1.24.0
+numpy>=2.5.5
 
 # ── Testing ──────────────────────────────────
 pytest>=7.4.0
