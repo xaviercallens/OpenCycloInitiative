@@ -41,9 +41,11 @@ from config import (
     get_config,
 )
 from ph_stat_co2 import PHStatController
+import vision_density
 from vision_density import VisionDensitySensor
 from led_pwm_sync import LEDController
 from utils.logger import setup_logger, log_sensor_data
+from utils import sd_notify
 from utils.webhook import send_webhook
 
 logger: Optional[logging.Logger] = None
@@ -196,6 +198,11 @@ class OpenCycloOrchestrator:
         # Harvest config (industrial only)
         self._harvest_cfg = cfg.get("harvest")
         self._is_harvesting = False
+        # Actuating on an uncalibrated density sensor is refused by default.
+        # Setting this to True is an operator decision, not a default.
+        self._allow_uncalibrated_actuation = bool(
+            cfg.get("allow_uncalibrated_actuation", False))
+        self._warned_uncalibrated_actuation = False
 
     async def initialize(self):
         """Initialize all subsystem hardware."""
@@ -210,6 +217,44 @@ class OpenCycloOrchestrator:
         await self._led.initialize()
 
         logger.info("All subsystems initialized successfully")
+
+    def dead_subsystem_tasks(self) -> list[str]:
+        """Names of subsystem tasks that have stopped without being cancelled.
+
+        This is the condition the watchdog exists for. If the pH-stat task dies
+        on an exception, this orchestrator keeps ticking its state machine quite
+        happily while nothing is controlling CO2 -- from outside, the process is
+        alive and the reactor is not being regulated. A heartbeat that fired
+        regardless would certify exactly that state as healthy.
+        """
+        dead = []
+        for task in self._tasks:
+            if task.done() and not task.cancelled():
+                dead.append(task.get_name())
+        return dead
+
+    def _heartbeat(self) -> None:
+        """Ping the systemd watchdog, but only while the loop is healthy.
+
+        Deliberately silent when no watchdog is armed: sd_notify is a no-op
+        off systemd, so this costs nothing in tests or a desktop run.
+        """
+        dead = self.dead_subsystem_tasks()
+        if dead:
+            # Say why, once per tick, and withhold the heartbeat. If a watchdog
+            # is armed, systemd restarts us; if not, the log still says it.
+            logger.error(
+                "Subsystem task(s) stopped: %s -- withholding watchdog heartbeat",
+                ", ".join(dead),
+            )
+            for task in self._tasks:
+                if task.done() and not task.cancelled():
+                    exc = task.exception()
+                    if exc is not None:
+                        logger.error("  %s died: %r", task.get_name(), exc)
+            sd_notify.status(f"DEGRADED: {', '.join(dead)} stopped")
+            return
+        sd_notify.watchdog()
 
     async def run(self):
         """
@@ -228,10 +273,34 @@ class OpenCycloOrchestrator:
         # Transition to NURSERY mode on startup
         await self._transition_to(OperatingState.NURSERY)
 
+        # The state machine ticks every 2 s. systemd asks for a heartbeat at
+        # half the armed interval or better; with the unit's 120 s that is one
+        # ping per 60 s, so the tick is comfortably faster than required. If the
+        # armed interval were ever tightened below 4 s, the tick itself would be
+        # too slow -- say so rather than fail mysteriously.
+        tick_period_s = 2.0
+        ping_period_s = sd_notify.watchdog_ping_period_s()
+        if ping_period_s is not None:
+            if ping_period_s < tick_period_s:
+                logger.error(
+                    "WatchdogSec is too short for a %.1f s control tick: "
+                    "systemd wants a ping every %.2f s. Lengthen WatchdogSec.",
+                    tick_period_s, ping_period_s,
+                )
+            else:
+                logger.info(
+                    "systemd watchdog armed: ping due every %.0f s, "
+                    "control tick is %.1f s", ping_period_s, tick_period_s,
+                )
+
+        sd_notify.ready()
+        sd_notify.status(f"Running: {self._state.name}")
+
         try:
             while self._state != OperatingState.SHUTDOWN:
                 await self._state_machine_tick()
-                await asyncio.sleep(2.0)  # State machine poll interval
+                self._heartbeat()
+                await asyncio.sleep(tick_period_s)
         except asyncio.CancelledError:
             logger.info("Orchestrator cancelled")
         finally:
@@ -254,9 +323,12 @@ class OpenCycloOrchestrator:
                     await self._transition_to(OperatingState.LOGARITHMIC_GROWTH)
 
         elif self._state == OperatingState.LOGARITHMIC_GROWTH:
-            # Check if biomass density has reached the turbidostat trigger
+            # Check if biomass density has reached the turbidostat trigger.
+            # Only meaningful once the sensor is calibrated: see
+            # _density_may_actuate below.
             density = self._vision.latest_density
-            if self._harvest_cfg and density >= self._harvest_cfg.density_trigger_g_l:
+            if (self._harvest_cfg and density >= self._harvest_cfg.density_trigger_g_l
+                    and self._density_may_actuate("state transition")):
                 logger.info(
                     f"Biomass density {density:.2f} g/L ≥ trigger "
                     f"{self._harvest_cfg.density_trigger_g_l} g/L. "
@@ -267,7 +339,9 @@ class OpenCycloOrchestrator:
         elif self._state == OperatingState.STEADY_STATE_TURBIDOSTAT:
             # Monitor density and trigger harvests
             density = self._vision.latest_density
-            if self._harvest_cfg and density >= self._harvest_cfg.density_trigger_g_l and not self._is_harvesting:
+            if (self._harvest_cfg and density >= self._harvest_cfg.density_trigger_g_l
+                    and not self._is_harvesting
+                    and self._density_may_actuate("automated harvest")):
                 asyncio.create_task(self._trigger_harvest())
 
             # In garage mode, just log (no automated harvest)
@@ -318,6 +392,50 @@ class OpenCycloOrchestrator:
                 severity="info",
                 data={"old_state": old.name, "new_state": new_state.name},
             )
+
+    def _density_may_actuate(self, what: str) -> bool:
+        """Whether the vision density is fit to drive hardware.
+
+        It is not, while the sensor is uncalibrated. With the coefficients
+        both profiles ship, the polynomial is the identity, so the "g/L"
+        reading is the raw green/red colour ratio. Comparing that against
+        density_trigger_g_l = 2.0 compares a colour ratio to a mass
+        concentration: a dense green culture can reach a ratio of 2.0 at a
+        true density nobody has measured, and the comparison would open a
+        3-way motorised ball valve and divert 15% of the reactor -- 150 L of
+        1000 L -- through the hydrocyclone.
+
+        That is refused here unless an operator opts in explicitly. The
+        reading is still logged and published; only actuation is withheld.
+        """
+        # NOT the module-level `logger`: that global stays None until main()
+        # assigns it, so an orchestrator driven without main() -- a test, or
+        # an embedding -- would raise AttributeError here. A guard that
+        # raises while refusing to open a valve is worse than no guard, so it
+        # resolves its own. (The same latent fault affects the other logging
+        # call sites in this class; left alone as out of scope here.)
+        log = logger or logging.getLogger("opencyclo")
+
+        if self._vision.is_calibrated:
+            return True
+        if self._allow_uncalibrated_actuation:
+            if not self._warned_uncalibrated_actuation:
+                self._warned_uncalibrated_actuation = True
+                log.warning(
+                    "⚠️  %s is proceeding on an UNCALIBRATED density sensor "
+                    "because allow_uncalibrated_actuation was set. The "
+                    "trigger is comparing a colour ratio against a threshold "
+                    "in g/L.", what)
+            return True
+        if not self._warned_uncalibrated_actuation:
+            self._warned_uncalibrated_actuation = True
+            log.error(
+                "⛔ %s BLOCKED: the vision density sensor is uncalibrated, so "
+                "its reading is a green/red colour ratio and not g/L. %s "
+                "Set allow_uncalibrated_actuation to override, having "
+                "understood that the valve will then open on a colour.",
+                what, vision_density.CALIBRATION_REQUIRED_NOTE)
+        return False
 
     async def _trigger_harvest(self):
         """
@@ -428,6 +546,10 @@ class OpenCycloOrchestrator:
     async def shutdown(self):
         """Gracefully shut down all subsystems."""
         logger.info("Initiating graceful shutdown...")
+        # Tell systemd this is deliberate, so it stops counting against the
+        # watchdog deadline while hardware cleanup runs.
+        sd_notify.stopping()
+        sd_notify.status("Shutting down")
         await self._transition_to(OperatingState.SHUTDOWN)
 
         # Cancel all subsystem tasks

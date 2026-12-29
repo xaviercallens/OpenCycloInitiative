@@ -151,6 +151,46 @@ must_not_match(
 )
 
 
+# ── 7. The simulator must not claim it demonstrates net-negative by 2050 ────
+# Under the published carbon cycle the most aggressive scenario reaches no
+# net-negative year at all: net emissions fall from 10.0 to about 0.979
+# GtC/yr by 2100 and never cross zero. The earlier 2041 crossing came from
+# subtracting a constant 5.6 GtC/yr natural sink from the fleet's ledger --
+# the biosphere's own sinks credited to the reactors. Net-Negative by 2050 is
+# the project's goal; nothing here demonstrates it.
+must_not_match(
+    "docs/CYCLO-EARTH PLANETARY SYMBIOSIS SIMULATOR (V1.0).md",
+    r"mathematically demonstrates",
+    "the simulator document claims it mathematically demonstrates its "
+    "conclusion. With the Joos et al. (2013) response and the AR6 TCRE, the "
+    "aggressive scenario never reaches net-negative emissions",
+)
+must_contain(
+    "docs/CYCLO-EARTH PLANETARY SYMBIOSIS SIMULATOR (V1.0).md",
+    "does not demonstrate Net-Negative",
+    "the withdrawal of the net-negative claim has gone from the simulator "
+    "document",
+)
+
+# ── 8. The browser model must not be called a Hector/MAGICC port ────────────
+# genesis.js applies a single constant airborne fraction (0.44) with no pools
+# and no decay, and an equilibrium temperature with no thermal lag -- it
+# declares temp_2025 = 1.2 then returns 1.765 degC at 421 ppm, a +0.565 degC
+# jump on the first step. Hector and MAGICC are published reduced-complexity
+# models with multi-pool carbon cycles and ocean heat uptake. The two are not
+# equivalent, and build_hector_wasm.sh suggests the real thing was intended.
+must_not_match(
+    "software/cyclo_earth_web/README.md",
+    r"port \(`genesis.js`\) of Hector/MAGICC equivalent physics",
+    "the web README calls genesis.js a Hector/MAGICC-equivalent port. It is a "
+    "constant airborne fraction and an equilibrium temperature with no lag",
+)
+must_contain(
+    "software/cyclo_earth_web/README.md",
+    "not a port of Hector or MAGICC",
+    "the withdrawal of the Hector/MAGICC claim has gone from the web README",
+)
+
 # ── 9. The 3,000 s-1 shear limit must not be asserted again ─────────────────
 # OQ-5 was marked RESOLVED to 3,000 s-1 with no citation. No source exists in
 # this repository and none was found for Chlorella vulgaris in this geometry.
