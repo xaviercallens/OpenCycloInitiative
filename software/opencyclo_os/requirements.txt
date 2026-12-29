@@ -41,7 +41,7 @@ adafruit-blinka>=8.0.0,<9.0
 # itself without them, so the API silently did not exist on any machine that
 # installed only what was declared, CI included.
 fastapi>=0.104.0,<1.0
-uvicorn>=0.24.0,<1.0
+uvicorn>=0.58.0,<1.0
 
 # ── Development / Testing ────────────────────
 # These were commented out, so the test suite's own dependencies were not
