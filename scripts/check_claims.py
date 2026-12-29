@@ -151,6 +151,100 @@ must_not_match(
 )
 
 
+# ── 7. The simulator must not claim it demonstrates net-negative by 2050 ────
+# Under the published carbon cycle the most aggressive scenario reaches no
+# net-negative year at all: net emissions fall from 10.0 to about 0.979
+# GtC/yr by 2100 and never cross zero. The earlier 2041 crossing came from
+# subtracting a constant 5.6 GtC/yr natural sink from the fleet's ledger --
+# the biosphere's own sinks credited to the reactors. Net-Negative by 2050 is
+# the project's goal; nothing here demonstrates it.
+must_not_match(
+    "docs/CYCLO-EARTH PLANETARY SYMBIOSIS SIMULATOR (V1.0).md",
+    r"mathematically demonstrates",
+    "the simulator document claims it mathematically demonstrates its "
+    "conclusion. With the Joos et al. (2013) response and the AR6 TCRE, the "
+    "aggressive scenario never reaches net-negative emissions",
+)
+must_contain(
+    "docs/CYCLO-EARTH PLANETARY SYMBIOSIS SIMULATOR (V1.0).md",
+    "does not demonstrate Net-Negative",
+    "the withdrawal of the net-negative claim has gone from the simulator "
+    "document",
+)
+
+# ── 8. The browser model must not be called a Hector/MAGICC port ────────────
+# genesis.js applies a single constant airborne fraction (0.44) with no pools
+# and no decay, and an equilibrium temperature with no thermal lag -- it
+# declares temp_2025 = 1.2 then returns 1.765 degC at 421 ppm, a +0.565 degC
+# jump on the first step. Hector and MAGICC are published reduced-complexity
+# models with multi-pool carbon cycles and ocean heat uptake. The two are not
+# equivalent, and build_hector_wasm.sh suggests the real thing was intended.
+must_not_match(
+    "software/cyclo_earth_web/README.md",
+    r"port \(`genesis.js`\) of Hector/MAGICC equivalent physics",
+    "the web README calls genesis.js a Hector/MAGICC-equivalent port. It is a "
+    "constant airborne fraction and an equilibrium temperature with no lag",
+)
+must_contain(
+    "software/cyclo_earth_web/README.md",
+    "not a port of Hector or MAGICC",
+    "the withdrawal of the Hector/MAGICC claim has gone from the web README",
+)
+
+# ── 9. The 3,000 s-1 shear limit must not be asserted again ─────────────────
+# OQ-5 was marked RESOLVED to 3,000 s-1 with no citation. No source exists in
+# this repository and none was found for Chlorella vulgaris in this geometry.
+# The unit is wrong as well as the number: s-1 is a RATE, while the documents
+# describe it as a STRESS (Pa), and converting between them needs the local
+# viscosity. Reported damage onset across microalgae spans orders of
+# magnitude, and Chlorella is a green alga -- the group Wang & Lan (2018) rank
+# as the MOST shear-tolerant -- so a threshold borrowed from another organism
+# is not conservative: it may over-constrain the pump for no measured reason.
+#
+# These checks match the ORIGINAL phrasing, which the corrections do not
+# reuse. They deliberately do not forbid the string "3,000", because each
+# correction quotes the withdrawn claim in order to withdraw it, and a check
+# that banned the number would ban saying what was wrong.
+must_not_match(
+    "docs/These documents synthesize all the engin.md",
+    r"guaranteeing optimal cyclonic flow",
+    "the geometry is again said to guarantee flow within the shear limit. No "
+    "CFD run exists to show what this geometry produces, and the limit itself "
+    "is uncited",
+)
+must_not_match(
+    "docs/These documents synthesize all the engin.md",
+    r"This limits turbulent shear rate",
+    "the pump flow limit is again justified by the 3,000 s-1 figure. The "
+    "limit may be right for other reasons -- pump duty, cavitation, power "
+    "draw -- but nothing measured says it protects the cells",
+)
+must_contain(
+    "docs/These documents synthesize all the engin.md",
+    "shear limit is withdrawn",
+    "the withdrawal of the 3,000 s-1 shear limit has gone from the "
+    "engineering synthesis document",
+)
+must_not_match(
+    "docs/technical_specifications.md",
+    r"shear rate \(\) inside the pump impeller",
+    "the empty validation criterion is back: the symbol and the value were "
+    "both lost from this sentence, leaving a threshold that cannot be met or "
+    "failed while the consequence stayed asserted",
+)
+must_contain(
+    "docs/technical_specifications.md",
+    "shear limit is withdrawn",
+    "the withdrawal of the 3,000 s-1 shear limit has gone from the technical "
+    "specifications",
+)
+must_contain(
+    "docs/technical_specifications.md",
+    "Kolmogorov length",
+    "the Kolmogorov-length diagnostic that replaced the uncited threshold is "
+    "no longer named, leaving the criterion with nothing in its place",
+)
+
 if failures:
     print(f"❌ {len(failures)} of {checks_run} claim checks failed:\n")
     for failure in failures:

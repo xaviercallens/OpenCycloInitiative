@@ -12,11 +12,15 @@ Validates:
 """
 
 import sys
+
+import pytest
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import cyclo_earth
 
 from cyclo_earth import (
     compute_f_cyclo,
@@ -251,10 +255,55 @@ def test_psc_reduces_co2():
 
 
 def test_golden_cross_detected():
-    """Aggressive scenario should find a Golden Cross."""
-    results = run_simulation(SCENARIOS["psc_aggressive"])
+    """Aggressive scenario should find a Golden Cross.
+
+    PRESERVED EXACTLY, including its 2060 threshold, but now pinned to the
+    carbon model it was written against. run_simulation defaults to the
+    published impulse response; this scenario reaches no crossing under it,
+    and that is recorded in its own test below rather than by relaxing this
+    assertion.
+    """
+    import copy
+    config = copy.deepcopy(SCENARIOS["psc_aggressive"])
+    config.climate.carbon_model = cyclo_earth.CARBON_MODEL_ONE_BOX
+    results = run_simulation(config)
     assert results["golden_cross_year"] is not None
     assert results["golden_cross_year"] < 2060
+
+
+def test_the_golden_cross_was_the_biosphere_sink_credited_to_the_fleet():
+    """Under the published carbon cycle the aggressive scenario never crosses.
+
+    This is not a softening of the test above: it measures a DIFFERENT
+    quantity, and the difference is the point.
+
+      one_box          net_emissions = fossil - natural_sink - psc_removal
+      impulse_response net_emissions = fossil - psc_removal
+
+    Under the one-box model the series starts at 4.400 GtC/yr; under the
+    impulse response it starts at 10.000. The gap is exactly the 5.6 GtC/yr
+    constant that was being subtracted -- so the crossing in 2041 was reached
+    by counting the ocean and land sinks as though the reactor fleet had
+    caused them. With the sinks where they belong, as the decay of the
+    response function, the fleet's own removals must outweigh fossil
+    emissions unaided, and they do not.
+
+    What the fleet does achieve is still substantial and is asserted here:
+    net emissions fall from 10.0 to about 1.0 GtC/yr, a reduction of roughly
+    90%. It is simply not net-negative.
+    """
+    results = run_simulation(SCENARIOS["psc_aggressive"])
+    assert results["config"]["carbon_model"] == \
+        cyclo_earth.CARBON_MODEL_IMPULSE_RESPONSE
+
+    net = results["net_emissions_gtc"]
+    assert net[0] == pytest.approx(10.0, abs=0.01)
+    assert min(net) > 0.0, "no year reaches net-negative emissions"
+    assert results["golden_cross_year"] is None
+
+    # The achievement that remains, stated rather than lost.
+    assert 0.5 < min(net) < 1.5
+    assert min(net) < 0.15 * net[0]
 
 
 def test_alpha_node_single_module():

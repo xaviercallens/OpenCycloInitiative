@@ -35,7 +35,7 @@
 |---|---|---|---|---|---|---|
 | SW-00 | Configuration | `config.py` | ✅ | — | All SW | Dual-profile (garage/industrial) with dataclass configs |
 | SW-01 | Core Orchestrator | `main_loop.py` | ✅ | SW-00 | SW-02, SW-03, SW-04, SW-05 | State machine: Nursery → Log Growth → Turbidostat |
-| SW-02 | Vision Soft Sensor | `vision_density.py` | ✅ | SW-00, SW-06 (calibration) | SW-01, SW-05 | Code complete; ⚠️ calibration data needed (OQ-2, OQ-3) |
+| SW-02 | Vision Soft Sensor | `vision_density.py` | ⚠️ | SW-00, SW-06 (calibration) | SW-01, SW-05 | Code complete but **UNCALIBRATED**: the shipped polynomial is the identity, so the reported "g/L" is a raw green/red colour ratio. Actuation on it is blocked in `main_loop` and the carbon endpoint publishes null rather than kilograms. Needs gravimetric calibration (OQ-2, OQ-3) before the tick returns. |
 | SW-03 | pH-stat / CO₂ Dosing | `ph_stat_co2.py` | ✅ | SW-00 | SW-01 | pH 6.8 setpoint; PH Shock override for SOP-104 |
 | SW-04 | LED PWM Sync | `led_pwm_sync.py` | ✅ | SW-00, CFD-03 (angular velocity) | SW-01 | Code complete; ⚠️ PWM formula needs CFD data (OQ-4) |
 | SW-05 | Harvest Valve Control | *(in main_loop.py)* | ✅ | SW-01, SW-02, HW-05 | — | Automated 3-way valve harvest implemented using RPi.GPIO |
