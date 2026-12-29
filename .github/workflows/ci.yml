@@ -33,7 +33,7 @@ jobs:
     # lastUpdate it recorded -- so a dead uplink looked healthy indefinitely.
     # These tests exist so none of that can come back silently.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -58,7 +58,7 @@ jobs:
     name: "🖥️ OpenCyclo OS — control system"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false   # The tracked CAD files are stubs; nothing here reads them.
 
@@ -102,7 +102,7 @@ jobs:
         # recurring in either direction.
         numpy: ['1.26.4', '2.1.3']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -126,7 +126,7 @@ jobs:
     name: "🌍 Cyclo-Earth — planetary simulator"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -163,7 +163,7 @@ jobs:
     # stress calculation, and nothing here makes the vessel fabricable. See
     # hardware/cad/README.md.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
 
@@ -184,7 +184,7 @@ jobs:
     name: "🧹 Repository hygiene"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
 
