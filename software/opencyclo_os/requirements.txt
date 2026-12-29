@@ -33,6 +33,16 @@ adafruit-blinka>=8.0.0,<9.0
 # ultralytics>=8.0.0,<9.0          # YOLOv8 biosecurity model
 # aiohttp>=3.9.0,<4.0              # Webhook HTTP client
 
+# ── Telemetry API ────────────────────────────
+# telemetry_api.py imports these, its module docstring tells you to run it
+# with `uvicorn telemetry_api:app`, README.md documents the dashboard it
+# serves, and software/hud/telemetry_bridge.js polls it -- yet neither was
+# declared anywhere in this file. The module guards the import and disables
+# itself without them, so the API silently did not exist on any machine that
+# installed only what was declared, CI included.
+fastapi>=0.104.0,<1.0
+uvicorn>=0.24.0,<1.0
+
 # ── Development / Testing ────────────────────
 # These were commented out, so the test suite's own dependencies were not
 # declared anywhere and `pip install -r requirements.txt` left you unable to

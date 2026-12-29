@@ -41,6 +41,24 @@ from utils.webhook import send_webhook
 logger = logging.getLogger("opencyclo")
 
 
+#: The coefficients both profiles ship with. As a polynomial these are the
+#: IDENTITY: density = 0*r^2 + 1*r + 0 = r. The "biomass density in g/L" that
+#: this sensor reports is therefore the raw green/red colour ratio, unconverted
+#: and dimensionless, carrying a g/L label it has not earned.
+PLACEHOLDER_DENSITY_POLY_COEFFS: tuple = (0.0, 1.0, 0.0)
+
+CALIBRATION_REQUIRED_NOTE = (
+    "The density polynomial is UNCALIBRATED: its coefficients are still the "
+    "placeholder identity, so this sensor reports the green/red colour ratio "
+    "with a g/L label. Run deploy/calibration.py against gravimetric dry "
+    "weights to fit real coefficients. Until then this number orders "
+    "cultures correctly -- denser is greener -- but its magnitude means "
+    "nothing, so it must not be compared against a threshold in g/L and must "
+    "not actuate anything. physics/openfoam/VALIDATION_REPORT.md says the "
+    "same: calibrate the sensor and do not enable automated harvest."
+)
+
+
 class VisionDensitySensor:
     """
     Asynchronous computer vision soft sensor for biomass density estimation.
@@ -59,6 +77,7 @@ class VisionDensitySensor:
         self._latest_density: float = 0.0
         self._latest_green_ratio: float = 0.0
         self._frame_count: int = 0
+        self._warned_uncalibrated: bool = False
 
         # Biosecurity (industrial only)
         self._yolo_model = None
@@ -106,9 +125,35 @@ class VisionDensitySensor:
             self._yolo_model = None
 
     @property
+    def is_calibrated(self) -> bool:
+        """Whether the density polynomial has been fitted to real weights.
+
+        False while the coefficients are the shipped placeholder, in which
+        case latest_density is a colour ratio and not a density. Anything
+        that actuates on a value in g/L must consult this first.
+        """
+        coeffs = tuple(float(c) for c in self._vcfg.density_poly_coeffs)
+        return coeffs != PLACEHOLDER_DENSITY_POLY_COEFFS
+
+    @property
     def latest_density(self) -> float:
-        """Most recent biomass density estimate (g/L)."""
+        """Most recent biomass density estimate (g/L).
+
+        WARNING: when is_calibrated is False this is NOT in g/L. See
+        CALIBRATION_REQUIRED_NOTE.
+        """
         return self._latest_density
+
+    @property
+    def calibration_state(self) -> dict:
+        """What this sensor's number is worth, for telemetry and for logs."""
+        calibrated = self.is_calibrated
+        return {
+            "calibrated": calibrated,
+            "units": "g/L" if calibrated else "dimensionless green/red ratio",
+            "coefficients": tuple(self._vcfg.density_poly_coeffs),
+            "note": None if calibrated else CALIBRATION_REQUIRED_NOTE,
+        }
 
     @property
     def latest_green_ratio(self) -> float:
@@ -164,6 +209,9 @@ class VisionDensitySensor:
         ⚠️ Default coefficients are PLACEHOLDER — calibration is required (OQ-3).
         """
         coeffs = self._vcfg.density_poly_coeffs
+        if not self.is_calibrated and not self._warned_uncalibrated:
+            self._warned_uncalibrated = True
+            logger.warning("⚠️  %s", CALIBRATION_REQUIRED_NOTE)
         density = sum(c * (ratio ** (len(coeffs) - 1 - i)) for i, c in enumerate(coeffs))
         return max(0.0, density)
 

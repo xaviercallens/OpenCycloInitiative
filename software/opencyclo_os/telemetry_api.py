@@ -41,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import vision_density
 from config import ACTIVE_PROFILE, OperatingState, get_config
 
 
@@ -107,8 +108,22 @@ class TelemetryStore:
 
 telemetry = TelemetryStore()
 
-# Connected WebSocket clients
-ws_clients: set[WebSocket] = set()
+# Connected WebSocket clients.
+#
+# The annotation is QUOTED deliberately. Module-level annotations are
+# evaluated at import, and WebSocket is only bound inside the try: above, so
+# an unquoted annotation raised
+#
+#     NameError: name 'WebSocket' is not defined
+#
+# whenever FastAPI was absent -- before the `except ImportError` branch below
+# could set FASTAPI_AVAILABLE = False. That fallback, and the "Telemetry API
+# disabled" message at the end of this file, were therefore unreachable: the
+# module could not be imported at all without FastAPI, which is exactly what
+# the fallback exists to allow. Quoting it defers evaluation without
+# `from __future__ import annotations`, which would make every annotation in
+# the file lazy and can disturb FastAPI's own signature introspection.
+ws_clients: "set[WebSocket]" = set()
 
 
 # ──────────────────────────────────────────────
@@ -250,20 +265,72 @@ if FASTAPI_AVAILABLE:
                 "co2_kg_today": 0.0,
             })
 
-        # Rough estimate: 1g algae sequesters ~1.83g CO₂ (stoichiometric)
-        # Using the latest density * reactor volume * stoichiometric ratio
+        # Three things were wrong with the figure this endpoint published,
+        # and it is a CARBON SEQUESTRATION claim, so each matters:
+        #
+        #  1. It was computed from the vision density sensor, whose
+        #     polynomial is still the placeholder identity -- so the "g/L"
+        #     was a green/red colour ratio. See
+        #     vision_density.CALIBRATION_REQUIRED_NOTE.
+        #  2. "co2_kg_total" was the INSTANTANEOUS standing stock, density
+        #     times volume. That is not a total: it counts no harvested
+        #     biomass and falls when the culture is harvested, which a
+        #     cumulative figure cannot do.
+        #  3. "co2_kg_today" was the same number times 0.1, a fraction with
+        #     no derivation behind it.
+        #
+        # The stoichiometric ratio itself is sound -- CH2O + O2 from CO2 puts
+        # 44 g of CO2 behind 24 g of carbon, about 1.83 g per g of biomass --
+        # so what is reported now is the standing stock under its own name,
+        # and nothing at all while the sensor cannot measure it.
         cfg = get_config()
         reactor_volume_l = 19.0 if ACTIVE_PROFILE.name == "GARAGE" else 1000.0
         latest_density = density_history[-1]["value"]
-        biomass_kg = latest_density * reactor_volume_l / 1000.0
-        co2_kg = biomass_kg * 1.83  # CO₂ fixation ratio
+
+        vision_cfg = cfg["vision"]
+        calibrated = (
+            tuple(float(c) for c in vision_cfg.density_poly_coeffs)
+            != vision_density.PLACEHOLDER_DENSITY_POLY_COEFFS)
+
+        caveats = [
+            "co2_kg_standing is the carbon in the biomass present RIGHT NOW. "
+            "It is not cumulative sequestration: it counts nothing already "
+            "harvested and it falls when the reactor is harvested.",
+        ]
+        if not calibrated:
+            caveats.insert(0, vision_density.CALIBRATION_REQUIRED_NOTE)
+
+        if calibrated:
+            biomass_kg = latest_density * reactor_volume_l / 1000.0
+            co2_standing = round(biomass_kg * 1.83, 3)
+            biomass_out = round(biomass_kg, 4)
+            density_out = latest_density
+        else:
+            # Publishing kilograms of CO2 derived from a colour ratio is the
+            # defect. A dashboard showing nothing here is correct; one
+            # showing a number is not.
+            co2_standing = None
+            biomass_out = None
+            density_out = None
 
         return JSONResponse(content={
-            "co2_kg_total": round(co2_kg, 3),
-            "co2_kg_today": round(co2_kg * 0.1, 3),  # Placeholder daily rate
+            "density_sensor_calibrated": calibrated,
+            "biomass_density_g_l": density_out,
+            "biomass_kg_standing": biomass_out,
+            "co2_kg_standing": co2_standing,
             "reactor_volume_l": reactor_volume_l,
-            "biomass_density_g_l": latest_density,
             "stoichiometric_ratio": 1.83,
+            "cumulative_sequestration_kg": None,
+            "cumulative_sequestration_note":
+                "NOT MEASURED. A cumulative figure needs the mass of every "
+                "harvest logged, which this system does not record. It is "
+                "reported as null rather than approximated from the standing "
+                "stock, which would double-count every cycle.",
+            "caveats": caveats,
+            # Retained so existing consumers see an explicit null instead of
+            # silently reading a stale key. Both were wrong; see above.
+            "co2_kg_total": None,
+            "co2_kg_today": None,
         })
 
 else:
