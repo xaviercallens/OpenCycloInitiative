@@ -151,6 +151,35 @@ jobs:
         working-directory: physics/cyclo_earth
         run: python cyclo_earth.py
 
+  cad-geometry:
+    name: "📐 CAD — generators run and export what they claim"
+    runs-on: ubuntu-latest
+    # hardware/cad/tests existed with 18 tests and NO job ran them: cadquery
+    # was not installed anywhere, so the suite guaranteed nothing on a runner.
+    # It installs cleanly from pip (2.8.0, verified 2026-12-29) and the suite
+    # passes in 17 s, so it runs here now.
+    #
+    # What this does NOT check: these are DIMENSION tests. Nothing here is a
+    # stress calculation, and nothing here makes the vessel fabricable. See
+    # hardware/cad/README.md.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install cadquery
+        run: |
+          python -m pip install --upgrade pip
+          pip install "cadquery>=2.4" "pytest>=7.4.0"
+
+      - name: Run the CAD suite
+        working-directory: hardware/cad
+        run: pytest tests -q
+
   hygiene:
     name: "🧹 Repository hygiene"
     runs-on: ubuntu-latest

@@ -254,7 +254,16 @@
         // electricity generation. The figure is left as it stands because the
         // ceiling is a product decision, not a physics one; it is flagged
         // here so that nobody reads it as a feasibility claim.
-        const maxModules = 1e10; // 10 Billion Nodes
+        // TO BE REVIEWED OR IMPROVED: 10 billion nodes is a round number with
+        // nothing behind it. At 1000 L each that is 1e13 L of culture, more
+        // than a cubic kilometre of reactor, and the ceiling is reached by
+        // the growth curve rather than by any constraint on materials,
+        // nutrients, land or capital. It exists to stop the exponential
+        // running away on screen, NOT as a projection of a buildable fleet.
+        // What would replace it with something defensible: a bound derived
+        // from one physical limit -- CO2 supply, land, or polycarbonate
+        // output -- which nobody has computed.
+        const maxModules = 1e10; // 10 Billion Nodes -- arbitrary, see above
 
         // Biochar: 0 to 500M hectares
         const biocharHectares = biocharPower * 500e6;

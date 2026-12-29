@@ -3,14 +3,27 @@ Cyclo-Earth — Planetary Symbiosis Simulator Core
 ==================================================
 
 Implements the PSC (Planetary Symbiotic Cycle) mathematical extensions
-on top of the Hector carbon-cycle model:
+on top of the Joos et al. (2013) PD100 impulse response and the AR6 TCRE
+(`carbon_cycle.py`):
 
   1. F_cyclo  — Cycloreactor Array CO₂ Capture Flux
   2. F_char   — Biochar Sequestration Flux (double-exponential decay)
   3. F_soil   — Soil Regeneration Feedback (NPP amplification)
 
-The simulator runs entirely in Python for prototyping. The production
-version compiles Hector to WebAssembly for browser-side execution.
+These two lines said "on top of the Hector carbon-cycle model" and "the
+production version compiles Hector to WebAssembly". NO HECTOR RUNS ANYWHERE
+IN THIS REPOSITORY and none ever has; `build_hector_wasm.sh` is a script that
+was never wired in. The carbon cycle here is the published impulse response,
+which is a different and much smaller thing: a linear response fitted to a
+100 GtC pulse, with no ocean heat uptake and no multi-pool bookkeeping.
+
+TO BE REVIEWED OR IMPROVED
+--------------------------
+The sliders can drive the perturbation well past the 100 GtC pulse the Joos
+fit was made for; `within_calibration()` reports when they do, and beyond it
+the linear response is being EXTRAPOLATED. What would settle whether that
+matters: running the same scenarios through an actual reduced-complexity
+model (Hector, MAGICC, FaIR) and reporting the difference. Nobody has.
 
 Usage:
   python cyclo_earth.py --scenario psc_aggressive --years 2025-2100
