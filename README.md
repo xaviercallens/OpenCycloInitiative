@@ -91,7 +91,7 @@ paraFoam  # Visualize results
 | **Soft Sensor** | YOLOv8 INT8 + OpenCV | Non-invasive biomass density estimation |
 | **CFD** | OpenFOAM `reactingMultiphaseEulerFoam` | Intended for fluid mechanics validation — **no case runs yet** |
 | **Digital Twin** | NVIDIA Modulus + Han ODE | PINN surrogate (untrained — no CFD fields to train on) + photosynthetic model |
-| **Cyclo-Earth** | One-box carbon bookkeeping + PSC fluxes | Planetary CO₂ drawdown estimate (**not** Hector: no impulse response, no ocean chemistry) |
+| **Cyclo-Earth** | One-box carbon bookkeeping + PSC fluxes | Planetary CO₂ drawdown estimate (**not** Hector: no impulse response, no ocean chemistry). The fleet's flux is NET of the electricity its lighting burns, so it carries a sign: at published reactor parameters it is **negative on every real grid**, dedicated PV included — see `physics/cyclo_earth/reactor_performance.py` |
 | **Biology** | *Chlorella vulgaris* UTEX 2714 | High shear-tolerant production strain |
 
 ---

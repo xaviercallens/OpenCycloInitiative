@@ -16,12 +16,16 @@ import sys
 import pytest
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cyclo_earth
 
 from cyclo_earth import (
     compute_f_cyclo,
+    compute_f_cyclo_gross,
+    compute_f_cyclo_electricity,
     compute_f_char,
     compute_f_soil,
     simple_climate_step,
@@ -35,6 +39,7 @@ from cyclo_earth import (
     SCENARIOS,
     STOICHIOMETRIC_RATIO,
 )
+import reactor_performance  # noqa: E402
 
 
 # ──────────────────────────────────────────────
@@ -42,12 +47,58 @@ from cyclo_earth import (
 # ──────────────────────────────────────────────
 
 def test_f_cyclo_initial():
-    """Fleet of 1 module at year 0 should produce minimal CO2 capture."""
+    """One module at year 0, and the flux now carries its sign.
+
+    This used to assert `co2_gt > 0`, which was true only because the model
+    charged the fleet nothing for its electricity. F_cyclo is now the NET
+    flux, so on the default grid -- the French generation average, the
+    cleanest real national grid in Europe bar Norway -- it is NEGATIVE: the
+    electricity emits more than the culture fixes. The gross figure is still
+    positive and is tested separately below.
+    """
     fleet = CycloReactorFleet(initial_modules=1)
     co2_gt, n_modules = compute_f_cyclo(fleet, 2025, 2025)
     assert n_modules == 1
-    assert co2_gt > 0
-    assert co2_gt < 1e-6  # 1 module produces negligible Gt
+    assert abs(co2_gt) < 1e-6  # 1 module is negligible either way
+
+    gross_gt, _ = compute_f_cyclo_gross(fleet, 2025, 2025)
+    emitted_gt, _ = compute_f_cyclo_electricity(fleet, 2025, 2025)
+    assert gross_gt > 0
+    assert emitted_gt > 0
+    assert co2_gt == pytest.approx(gross_gt - emitted_gt)
+    # The sign of the result, stated rather than implied.
+    assert co2_gt < 0, (
+        "on the default grid the fleet is a net source; if this ever passes "
+        "as positive, check whether the grid intensity or the lighting chain "
+        "was changed to make it so")
+
+
+def test_f_cyclo_is_the_gross_figure_only_on_a_zero_carbon_grid():
+    """The old model's capture figure is what you get at 0 gCO2e/kWh.
+
+    That is the assumption the absence of an electricity term was making, and
+    no real grid meets it -- nor does dedicated utility PV at 41 gCO2e/kWh
+    life-cycle.
+    """
+    clean = CycloReactorFleet(initial_modules=1, grid_gco2e_per_kwh=0.0)
+    net_gt, _ = compute_f_cyclo(clean, 2025, 2025)
+    gross_gt, _ = compute_f_cyclo_gross(clean, 2025, 2025)
+    assert net_gt == pytest.approx(gross_gt)
+
+    pv = CycloReactorFleet(
+        initial_modules=1,
+        grid_gco2e_per_kwh=reactor_performance.PV_LIFECYCLE_GCO2E_PER_KWH)
+    pv_net, _ = compute_f_cyclo(pv, 2025, 2025)
+    assert pv_net < 0, "dedicated PV does not flip the sign either"
+
+
+def test_f_cyclo_electricity_scales_with_the_grid():
+    """Halve the grid intensity and the emission term halves with it."""
+    dirty = CycloReactorFleet(initial_modules=1, grid_gco2e_per_kwh=200.0)
+    clean = CycloReactorFleet(initial_modules=1, grid_gco2e_per_kwh=100.0)
+    e_dirty, _ = compute_f_cyclo_electricity(dirty, 2025, 2025)
+    e_clean, _ = compute_f_cyclo_electricity(clean, 2025, 2025)
+    assert e_dirty == pytest.approx(2.0 * e_clean)
 
 
 def test_f_cyclo_growth():
@@ -71,13 +122,19 @@ def test_f_cyclo_saturation():
 
 
 def test_f_cyclo_stoichiometry():
-    """CO2 capture should respect stoichiometric ratio."""
+    """GROSS capture respects the stoichiometric ratio.
+
+    Asserted against the gross flux, because the net one also carries the
+    electricity term and would no longer be a statement about stoichiometry.
+    """
     fleet = CycloReactorFleet(initial_modules=1)
-    co2_gt, _ = compute_f_cyclo(fleet, 2025, 2025)
+    co2_gt, _ = compute_f_cyclo_gross(fleet, 2025, 2025)
     # 1 module: growth rate g/L/day × 1000L × 1.83 × 0.92 × 365.25 days.
-    # Read the rate from the dataclass rather than repeating it: hard-coding
-    # 6.0 here meant the test tracked a literal, not the model.
-    expected_g = fleet.biomass_growth_rate * 1000 * 1.83 * 0.92 * 365.25
+    # Read the rate and the ratio from the dataclass rather than repeating
+    # them: hard-coding 6.0 here meant the test tracked a literal, not the
+    # model.
+    expected_g = (fleet.biomass_growth_rate * 1000 * fleet.capture_ratio
+                  * fleet.uptime_fraction * 365.25)
     expected_gt = expected_g / 1e15
     assert abs(co2_gt - expected_gt) / expected_gt < 0.01
 
