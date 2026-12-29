@@ -23,6 +23,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  hud:
+    name: "🖥️ C.Y.C.L.O.S. HUD — no fabricated readings"
+    runs-on: ubuntu-latest
+    # The HUD is the only part of this project an operator actually looks at,
+    # and it had no CI at all. It overwrote live pH, temperature and vortex RPM
+    # with sine waves on every frame while the badge read LIVE UPLINK, invented
+    # shearRate and kLa from pump speed plus Math.random(), and never read the
+    # lastUpdate it recorded -- so a dead uplink looked healthy indefinitely.
+    # These tests exist so none of that can come back silently.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Every HUD script parses
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            node --check "$f" || { echo "::error file=$f::does not parse"; fail=1; }
+          done < <(git ls-files 'software/hud/*.js')
+          exit $fail
+
+      - name: A reading with nothing behind it must not look like a reading
+        # Name the files, not the directory: node 22 resolves a bare
+        # directory argument as a module path and fails to find it.
+        run: node --test software/hud/tests/*.mjs
+
   opencyclo-os:
     name: "🖥️ OpenCyclo OS — control system"
     runs-on: ubuntu-latest
