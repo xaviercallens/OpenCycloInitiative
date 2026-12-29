@@ -118,7 +118,54 @@ Provided as ready-to-run OpenFOAM (v2312) case files to validate fluid mechanics
 
 ### **3.3. Validation Criteria**
 
-The CFD output must mathematically prove that the maximum turbulent shear rate () inside the pump impeller and vortex core does not exceed . Shear above this threshold physically shreds *Chlorella* cell walls, causing immediate culture crash.
+The CFD output was required to prove that the maximum turbulent shear rate
+inside the pump impeller and vortex core does not exceed a stated limit.
+
+Note what that sentence had become: the symbol and the value had both been
+lost, leaving "shear rate ()" and "does not exceed ." — **an empty criterion,
+with the consequence still asserted.** A validation criterion that names no
+value cannot be met or failed.
+
+> [!WARNING]
+> **The 3,000 s⁻¹ shear limit is withdrawn. It is uncited, and the unit is
+> wrong as well as the number.**
+>
+> No source for that figure exists anywhere in this repository and none was
+> found for *Chlorella vulgaris* in this geometry. It is also quoted in s⁻¹,
+> which is a **rate**, while the documents describe it as a **stress** (Pa).
+> Those are different quantities and the conversion between them needs the
+> local viscosity, so the figure is not merely unsourced — it does not say
+> what it claims to say.
+>
+> **No replacement threshold is given, because there isn't one.** Reported
+> damage onset across microalgae spans orders of magnitude, from a shear rate
+> of 0.1 /s for the dinoflagellate *Protoceratium reticulatum* to shear
+> stresses of 88 Pa for other species. *Chlorella* is a green alga, the group
+> Wang & Lan (2018) rank as the **most** shear-tolerant, so a threshold
+> borrowed from another organism is **not conservative** — it may
+> over-constrain the pump for no measured reason, which is a cost, not a
+> safety margin.
+>
+> **What is used instead:** `physics/cyclo_twin/growth_limits.py` reports the
+> **Kolmogorov length** η = (ν³/ε)^¼ against the cell diameter, which is a
+> sourced, dimensionally correct diagnostic for whether turbulent eddies can
+> reach a cell at all. For a 5 µm cell, η falls to cell size only at about
+> **1,139 W/kg** of dissipation. It deliberately applies **no damage rate**,
+> because none is measured.
+>
+> **What would settle it:** a viability measurement on this strain
+> (*C. vulgaris* UTEX 2714) in this geometry — cell counts or
+> photosynthetic-yield (F_v/F_m) decline against measured dissipation or
+> impeller tip speed, over a residence time comparable to the reactor's. Until
+> that exists, OQ-5 is open and the pump limit rests on no measured
+> constraint. See `TODO.md` OQ-5 and
+> `physics/openfoam/VALIDATION_REPORT.md`.
+
+No CFD run exists either way: `physics/openfoam/` contains no OpenFOAM case,
+so G_max has never been computed for this reactor. **Neither half of this
+criterion is established** — not the threshold, and not the measurement that
+would be compared against it.
+
 
 ---
 

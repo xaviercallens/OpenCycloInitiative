@@ -41,3 +41,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install "pytest>=7.4.0"
           pytest physics/cyclo_twin/tests/test_synthetic_labels.py -q
+
+      # genesis.js ships to a static site with no build step, so a syntax
+      # error would not be caught anywhere else: nothing compiles it and the
+      # repository has no JavaScript toolchain. `node --check` parses without
+      # executing. Node is preinstalled on ubuntu-latest, so this adds no
+      # setup step and no dependency.
+      - name: Check the browser model parses
+        run: node --check software/cyclo_earth_web/genesis.js

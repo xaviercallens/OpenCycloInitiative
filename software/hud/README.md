@@ -13,4 +13,22 @@ The Heads-Up Display for the OpenCyclo OS running on edge nodes. Provides an ind
     - Blips and thuds for state transitions.
 
 ## 🔌 Running Locally
-Just open `index.html` on your browser! The HUD works fully in 'SIMULATION' mode and automatically binds via WebSocket to the Edge Daemon when physically active.
+Open `index.html` in your browser and the HUD runs fully in **SIMULATION**
+mode.
+
+For a **LIVE** connection to the Edge Daemon, serve it over
+`http://localhost:8080` rather than opening it from disk:
+
+```bash
+cd software/hud && python3 -m http.server 8080
+```
+
+A page opened from disk sends `Origin: null`, which `telemetry_api.py` refuses
+on both its HTTP endpoints and its WebSocket. That is deliberate: every
+sandboxed iframe also sends `Origin: null`, so allowing it would let any site
+able to embed one read the reactor's telemetry through your browser. Serving
+the HUD on `localhost:8080` or `localhost:5173` — both in the default
+allowlist — costs one command and closes that door. Other origins go in
+`OPENCYCLO_ALLOWED_ORIGINS`.
+
+Opening it from disk is not broken; it simply stays in SIMULATION mode.

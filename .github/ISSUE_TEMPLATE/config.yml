@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: ⚠️ Safety or security problem (private)
+    url: https://github.com/xaviercallens/OpenCycloInitiative/security/advisories/new
+    about: A control-system fault, build instruction or procedure that could injure an operator. Report it privately — see SECURITY.md.
+  - name: 📖 Read SAFETY.md first
+    url: https://github.com/xaviercallens/OpenCycloInitiative/blob/main/SAFETY.md
+    about: A sealed vessel fed compressed CO₂ is a pressure vessel. The interlocks in this software are NOT a safety device.

@@ -16,7 +16,34 @@
     };
 
     // ═══════════════════════════════════════════════════════
-    //  CLIMATE MODEL (Simplified Hector-lite in browser)
+    //  CLIMATE MODEL
+    //
+    //  The carbon cycle is the Joos et al. (2013) PD100 impulse response and
+    //  the temperature is the AR6 TCRE, the SAME functions and the SAME
+    //  coefficients as physics/cyclo_earth/carbon_cycle.py. The two sides
+    //  agree because they compute the same thing, not because either was
+    //  tuned to match the other.
+    //
+    //  What this replaced:
+    //
+    //    dCO2 = netGtC * 0.44 * 0.47
+    //
+    //  a constant airborne fraction with no pools and no decay, so a tonne
+    //  removed in 2030 and one removed in 2090 were treated alike. That is
+    //  the defect removed from the Python model earlier; it survived here.
+    //  And:
+    //
+    //    temp = rf * ecs / (5.35 * ln2)
+    //
+    //  the EQUILIBRIUM response, reached instantly. It declared
+    //  temp_2025 = 1.2 and then returned 1.765 degC at 421 ppm, so the
+    //  anomaly on display jumped +0.565 degC on the first step. Equilibrium
+    //  is reached over centuries.
+    //
+    //  No thermal-lag parameter is introduced to repair that, because none is
+    //  needed: TCRE is a TRANSIENT response, measured against cumulative
+    //  emissions, so the lag is already inside the published number rather
+    //  than being a coefficient someone would have to fit.
     // ═══════════════════════════════════════════════════════
 
     const CLIMATE = {
@@ -26,16 +53,163 @@
         bau_emissions: 10.5, // GtC/yr (BAU fossil)
         bau_growth: 0.005,   // BAU emission growth rate
 
-        // Conversion
-        ppm_per_gtc: 2.12 / 1000 * 1e3, // ~0.47 ppm per GtC
-
-        // Climate sensitivity
-        ecs: 3.0,            // °C per doubling
-        airborne_fraction: 0.44,
+        // Conversion. The old `ppm_per_gtc: 2.12 / 1000 * 1e3` was dead code
+        // AND mislabelled: it evaluates to 2.12, which is GtC per ppm, the
+        // inverse of its own name, while the comment beside it said 0.47.
+        // Nothing read it; both dCO2 lines hardcoded 0.47 instead.
+        gtc_per_ppm: 2.124,
+        ppm_per_gtc: 1.0 / 2.124,   // 0.4708 ppm per GtC
 
         // Stoichiometry
         co2_to_c_ratio: 12 / 44, // GtCO2 → GtC
     };
+
+    // ── Joos et al. (2013), doi:10.5194/acp-13-2793-2013, table 5, PD100 ──
+    // The 100 GtC pulse on a present-day background: the right case for a run
+    // that starts at 421 ppm. The coefficients sum to 1, so irfCO2(0) = 1.
+    const JOOS_A0 = 0.2173;
+    const JOOS_MODES = [
+        [0.2240, 394.4],
+        [0.2824, 36.54],
+        [0.2763, 4.304],
+    ];
+
+    // ── IPCC AR6 WG1, TCRE ──
+    const TCRE_C_PER_1000_GTC = 1.65;   // likely range 1.0 to 2.3
+
+    /**
+     * Fraction of a CO2 pulse still airborne `years` after it was emitted.
+     * The DECAY of this function IS the natural sink: there is no separate
+     * sink parameter, which is the whole point.
+     */
+    function irfCO2(years) {
+        if (years < 0) return 1.0;
+        let total = JOOS_A0;
+        for (const [amplitude, tau] of JOOS_MODES) {
+            total += amplitude * Math.exp(-years / tau);
+        }
+        return total;
+    }
+
+    // The pulse size the Joos fit was made for, GtC. The sliders can drive
+    // the perturbation far beyond it, and when they do the linear response is
+    // being extrapolated -- the result is an illustration and not a
+    // prediction. Same convention as carbon_cycle.py: ten times the pulse,
+    // declared here as a flag for extrapolation, NOT a published limit.
+    const JOOS_PULSE_GTC = 100.0;
+    const CALIBRATION_LIMIT_GTC = 10.0 * JOOS_PULSE_GTC;
+
+    function withinCalibration(peakPerturbationGtC) {
+        return Math.abs(peakPerturbationGtC) <= CALIBRATION_LIMIT_GTC;
+    }
+
+    /** Warming from cumulative emissions, AR6 TCRE. Transient, not ECS. */
+    function temperatureFromCumulative(cumulativeGtC) {
+        return TCRE_C_PER_1000_GTC * cumulativeGtC / 1000.0;
+    }
+
+    /**
+     * The ocean and land uptake the response function implies, GtC/yr.
+     *
+     * The dashboard used to show `5.5 + (co2 - 280) * 0.01`, a figure that
+     * never entered the carbon budget beside it. This one is DERIVED from the
+     * same convolution that sets the concentration, so the number a viewer
+     * reads is the number the model used. It goes NEGATIVE when the sinks
+     * give carbon back, which a constant could not express.
+     */
+    function impliedSinkGtC(history, dtYears) {
+        if (history.length < 2) return 0.0;
+        const n = history.length;
+        let previous = 0.0;
+        let current = 0.0;
+        for (let k = 0; k < n; k++) {
+            current += history[k] * dtYears * irfCO2((n - 1 - k) * dtYears);
+            if (k < n - 1) {
+                previous += history[k] * dtYears * irfCO2((n - 2 - k) * dtYears);
+            }
+        }
+        // Emitted this step, minus what the atmosphere actually gained.
+        return history[n - 1] * dtYears - (current - previous);
+    }
+
+    // ═══════════════════════════════════════════════════════
+    //  REACTOR PERFORMANCE
+    //  Mirrors physics/cyclo_earth/reactor_performance.py. The Python test
+    //  tests/test_browser_reactor_constants.py reads these values back out of
+    //  this file, so the two models cannot drift apart silently. Change a
+    //  number here and you must change it there.
+    // ═══════════════════════════════════════════════════════
+
+    const REACTOR = {
+        // Chlorella vulgaris, the organism OpenCyclo cultures. 0.70 g/L/day
+        // comes from the Symbiotic Factory twin's correlation for that
+        // organism, inside its measured band of 0.5-2.0 g/L/day. This replaces
+        // 6.0 g/L/day, which was labelled "AI-optimized", had no citation,
+        // and was four times the optimistic end of the literature.
+        productivity_g_per_l_per_day: 0.70,
+        productivity_band_min: 0.5,
+        productivity_band_max: 2.0,
+        organism: 'Chlorella vulgaris',
+
+        volume_per_module_l: 1000,
+        uptime_fraction: 0.92,
+
+        // kg CO2 fixed per kg dry biomass (50.5% C x 44.01/12.011).
+        co2_fixed_per_kg_biomass: 1.83,
+
+        // The lighting chain. Three separate parameters, never one lumped
+        // efficiency: 3.2 umol/J is a top-tier DLC-listed fixture (Gavita Pro
+        // RS 2400e, DesignLights Consortium QPL 2026), 1.0 g/mol is what a
+        // real reactor with light gradients and dark zones delivers against a
+        // red-light maximum of 1.5-1.8, and x1.3 covers pumping, thermal
+        // regulation, control, harvesting and dewatering.
+        photon_efficacy_umol_per_J: 3.2,
+        yield_on_light_g_per_mol: 1.0,
+        auxiliary_load_factor: 1.3,
+
+        // Grid carbon intensity, gCO2e/kWh. An INPUT, never a constant: the
+        // same reactor is a sink or a source depending only on where it is
+        // plugged in. Until this existed the browser model charged the fleet
+        // nothing for its electricity, i.e. assumed a grid at zero.
+        //   19.6  French generation average 2025 (RTE, Bilan electrique 2025)
+        //   29.0  French life-cycle intensity 2025 (same RTE review)
+        //  210.0  EU-27 generation average 2025 (Ember, Global Electricity
+        //         Review 2026)
+        //   41.0  utility-scale PV life-cycle median (IPCC AR5 Annex III)
+        grid_gco2e_per_kwh: 19.6,
+        grid_scenarios: {
+            FR_RTE_2025_PRODUCTION: 19.6,
+            FR_RTE_2025_LIFECYCLE: 29.0,
+            EU_EMBER_2025: 210.0,
+        },
+        pv_lifecycle_gco2e_per_kwh: 41.0,
+    };
+
+    // kWh of electricity per kg of dry biomass. COMPUTED from the three
+    // parameters above, never written down, so that changing one of them
+    // moves it.
+    function specificElectricityKwhPerKg() {
+        const photonsMolPerKg = 1000.0 / REACTOR.yield_on_light_g_per_mol;
+        const lightJPerKg = photonsMolPerKg * 1e6
+            / REACTOR.photon_efficacy_umol_per_J;
+        const lightKwh = lightJPerKg / 3.6e6;
+        return lightKwh * REACTOR.auxiliary_load_factor;
+    }
+
+    // NET kg CO2 per kg of dry biomass, SIGN KEPT. Positive is carbon fixed;
+    // negative means the electricity emitted more than the culture fixed.
+    function netCo2PerKgBiomass(gridGco2ePerKwh) {
+        const grid = gridGco2ePerKwh === undefined
+            ? REACTOR.grid_gco2e_per_kwh : gridGco2ePerKwh;
+        const emitted = specificElectricityKwhPerKg() * grid / 1000.0;
+        return REACTOR.co2_fixed_per_kg_biomass - emitted;
+    }
+
+    // The grid intensity below which the reactor breaks even, gCO2e/kWh.
+    function breakEvenGridIntensity() {
+        return REACTOR.co2_fixed_per_kg_biomass * 1000.0
+            / specificElectricityKwhPerKg();
+    }
 
     function runSimulation(reactorSlider, biocharSlider, reforestSlider) {
         const years = [];
@@ -44,6 +218,19 @@
         const temp_psc = [];
         const temp_bau = [];
         const net_emissions = [];
+
+        // The impulse response is not a step: the concentration is the
+        // convolution of the whole history, so the history has to be kept.
+        const DT_YEARS = 1.0;
+        const emissionHistory = [];
+        const emissionHistoryBau = [];
+        let cumulativeGtC = 0.0;
+        let cumulativeGtCBau = 0.0;
+        // Tracked SEPARATELY. Taking the maximum of the two would let the
+        // BAU excursion -- 539.2 GtC, identical in every scenario -- mask the
+        // one the user is actually looking at.
+        let peakPerturbationGtC = 0.0;
+        let peakPerturbationBauGtC = 0.0;
 
         // Track specific fluxes for NASA KPI HUD
         const flux_fossil = [];
@@ -60,6 +247,13 @@
         // Fleet scaling: 1 unit → 10B nodes (exponential)
         const initialModules = Math.max(1, Math.pow(10, reactorPower * 10)); // 10^10 max
         const growthRate = 1.0 + reactorPower * 2.5; // 1x to 3.5x/yr scale-out
+        // 10 billion 1000 L modules is 1e13 L = 1e10 m3 of culture, i.e. 10
+        // cubic kilometres of it, to be lit around the clock. At the
+        // electricity computed above that
+        // fleet would draw roughly 2.7e14 kWh/yr -- of order nine times world
+        // electricity generation. The figure is left as it stands because the
+        // ceiling is a product decision, not a physics one; it is flagged
+        // here so that nobody reads it as a feasibility claim.
         const maxModules = 1e10; // 10 Billion Nodes
 
         // Biochar: 0 to 500M hectares
@@ -87,14 +281,34 @@
 
             // --- PSC Fluxes ---
 
-            // F_cyclo: fleet CO₂ capture
+            // F_cyclo: the fleet's flux, in three parts.
+            //
+            // The algae fix fCycloGross; the electricity that lit them emits
+            // fCycloElec; the fleet's contribution to the atmosphere is the
+            // difference, and it KEEPS ITS SIGN. A negative fCyclo means the
+            // fleet is a net source, which is the result on every real grid at
+            // these parameters -- nothing here clamps it at zero.
             const nModules = Math.min(initialModules * Math.pow(growthRate, t), maxModules);
-            const capturePerModule = 6.0 * 1000 * 1.83 * 0.92 * 365.25 / 1e15; // GtCO₂
-            const fCyclo = nModules * capturePerModule;
+            const biomassPerModuleKgPerYear =
+                REACTOR.productivity_g_per_l_per_day
+                * REACTOR.volume_per_module_l
+                * REACTOR.uptime_fraction * 365.25 / 1000.0;
+            // GtCO₂ fixed per module per year
+            const grossPerModule = biomassPerModuleKgPerYear
+                * REACTOR.co2_fixed_per_kg_biomass / 1e12;
+            const fCycloGross = nModules * grossPerModule;
+            const fCycloElec = nModules * biomassPerModuleKgPerYear
+                * (specificElectricityKwhPerKg()
+                   * REACTOR.grid_gco2e_per_kwh / 1000.0) / 1e12;
+            const fCyclo = fCycloGross - fCycloElec;
             const fCycloGtC = fCyclo * CLIMATE.co2_to_c_ratio;
 
-            // F_char: biochar sequestration
-            const biomassFromCyclo = fCyclo / 1.83; // Gt dry biomass
+            // F_char: biochar sequestration. Driven by the GROSS biomass,
+            // which physically exists whatever its electricity cost --
+            // charging the emission against the flux and again against the
+            // char would count it twice.
+            const biomassFromCyclo = fCycloGross
+                / REACTOR.co2_fixed_per_kg_biomass; // Gt dry biomass
             const charC = biomassFromCyclo * biocharYield * biocharCarbonContent * (biocharPower);
             cumulBiochar += charC;
 
@@ -107,29 +321,51 @@
             // Net emissions
             const netGtC = bauEmissions - fCycloGtC - charC - soilGain - reforestC;
 
-            // PSC climate step
-            const dCO2 = netGtC * CLIMATE.airborne_fraction * 0.47;
-            co2 = Math.max(200, co2 + dCO2);
+            // ── Concentration: convolve the whole emission history with the
+            //    Joos response. Each year's flux decays on its own clock, so
+            //    a removal is partly given back as the sinks weaken.
+            emissionHistory.push(netGtC);
+            emissionHistoryBau.push(bauEmissions);
 
-            // BAU climate step
-            const dCO2_bau = bauEmissions * CLIMATE.airborne_fraction * 0.47;
-            co2_b = co2_b + dCO2_bau;
+            let perturbation = 0.0;
+            let perturbationBau = 0.0;
+            const n = emissionHistory.length;
+            for (let k = 0; k < n; k++) {
+                const age = (n - 1 - k) * DT_YEARS;
+                perturbation += emissionHistory[k] * DT_YEARS * irfCO2(age);
+                perturbationBau += emissionHistoryBau[k] * DT_YEARS * irfCO2(age);
+            }
 
-            // Temperature (simplified ECS)
-            const rf = 5.35 * Math.log(co2 / 280);
-            temp = rf * (CLIMATE.ecs / (5.35 * Math.log(2)));
+            peakPerturbationGtC = Math.max(peakPerturbationGtC,
+                                           Math.abs(perturbation));
+            peakPerturbationBauGtC = Math.max(peakPerturbationBauGtC,
+                                              Math.abs(perturbationBau));
 
-            const rf_b = 5.35 * Math.log(co2_b / 280);
-            temp_b = rf_b * (CLIMATE.ecs / (5.35 * Math.log(2)));
+            co2 = Math.max(200, CLIMATE.co2_2025
+                                + perturbation * CLIMATE.ppm_per_gtc);
+            co2_b = Math.max(200, CLIMATE.co2_2025
+                                  + perturbationBau * CLIMATE.ppm_per_gtc);
+
+            // ── Temperature: AR6 TCRE on cumulative emissions, added to the
+            //    observed starting anomaly. Transient, so no lag parameter is
+            //    needed and none is invented.
+            cumulativeGtC += netGtC * DT_YEARS;
+            cumulativeGtCBau += bauEmissions * DT_YEARS;
+            temp = CLIMATE.temp_2025 + temperatureFromCumulative(cumulativeGtC);
+            temp_b = CLIMATE.temp_2025
+                     + temperatureFromCumulative(cumulativeGtCBau);
 
             // Golden Cross detection
             if (netGtC < 0 && goldenCross === null) {
                 goldenCross = year;
             }
 
-            // Ocean & Land Sinks (Baseline approx ~5.5 GtC total sink)
-            // As CO2 rises, sink increases slightly, simplified here for the HUD
-            const sink_c = 5.5 + (co2 - 280) * 0.01;
+            // Ocean and land uptake, DERIVED from the same convolution that
+            // set the concentration above, so the dashboard figure is the one
+            // the model used. The previous line here,
+            // `5.5 + (co2 - 280) * 0.01`, was displayed on kpi-ocean and
+            // kpi-land and never entered netGtC at all.
+            const sink_c = impliedSinkGtC(emissionHistory, DT_YEARS);
 
             years.push(year);
             co2_psc.push(co2);
@@ -158,7 +394,27 @@
             flux_soil,
             flux_reforest,
             flux_ocean_land_sink,
+            // The golden cross is UNCHANGED by the carbon-model port, by
+            // design: it triggers on netGtC < 0, which is gross anthropogenic
+            // flux -- fossil emissions minus the fleet's own removals, with
+            // no natural sink credited to the reactors. That was already the
+            // honest definition and the stricter of the two, so it was left
+            // exactly as it was. Do not "fix" it to subtract a sink: the
+            // Python model did that and reported a crossing in 2041 that was
+            // the biosphere's work, not the fleet's.
             goldenCross,
+
+            // Whether the scenario stayed near the response function's
+            // calibration. The sliders can push the perturbation an order of
+            // magnitude past the 100 GtC pulse the fit was made for, and past
+            // that the linear response is extrapolated: an illustration, not
+            // a prediction.
+            peakPerturbationGtC,
+            peakPerturbationBauGtC,
+            withinCalibration: withinCalibration(peakPerturbationGtC),
+            withinCalibrationBau: withinCalibration(peakPerturbationBauGtC),
+            calibrationLimitGtC: CALIBRATION_LIMIT_GTC,
+
             final_co2: co2_psc[final],
             final_temp: temp_psc[final],
             final_co2_bau: co2_bau[final],
