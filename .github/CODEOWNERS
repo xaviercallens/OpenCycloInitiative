@@ -1,0 +1,37 @@
+# Code owners for the OpenCyclo Initiative
+#
+# This file routes review requests. It does NOT enforce review: GitHub only
+# requires a code owner's approval when branch protection on `main` is
+# configured with "Require review from Code Owners", and that setting is not
+# enabled on this repository today. See the "Branch protection on main"
+# section of CONTRIBUTING.md.
+#
+# Every path listed below exists in this repository. Paths are not guessed.
+
+# Default owner for everything in the repo.
+*                                       @xaviercallens
+
+# --- Control software -----------------------------------------------------
+# OpenCyclo OS is what connects to things that can move. ph_stat_co2.py holds
+# the CO2 interlock and test_ph_safety.py is what checks it, and SAFETY.md is
+# explicit that neither is a safety device. There is no separate firmware tree
+# in this repository; this is the closest equivalent, and it is where a
+# mistake stops being a failing test.
+/software/opencyclo_os/                 @xaviercallens
+
+# --- Safety documents -----------------------------------------------------
+# SECURITY.md is added by PR #21; the entry is listed here so it is covered
+# the moment that PR lands.
+/SAFETY.md                              @xaviercallens
+/SECURITY.md                            @xaviercallens
+
+# --- Claims guard ---------------------------------------------------------
+# check_claims.py is this repository's design gate: it is what stops a claim
+# from outrunning what the code produces.
+/scripts/check_claims.py                @xaviercallens
+
+# --- CI -------------------------------------------------------------------
+# The workflows are what run the guard. Weakening a workflow weakens the guard
+# without touching the guard.
+/.github/workflows/                     @xaviercallens
+/.github/CODEOWNERS                     @xaviercallens
