@@ -16,7 +16,7 @@
 numpy>=1.24.0
 
 # ── Testing ──────────────────────────────────
-pytest>=7.4.0
+pytest>=9.2.0
 
 # ── Optional: synthetic vision (synthetic_vision/) ───────────────────────────
 # Blender's Python API and OpenVDB are not installable from PyPI in the normal
